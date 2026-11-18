@@ -1,0 +1,72 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## Security — do not access secrets
+
+- **NEVER read, open, print, or `cat` the `.env` file** (or any `.env.*` except `.env.example`). It contains live secrets (database URL, token secrets, SMTP password, Google client secret).
+- This is enforced by a `permissions.deny` rule in `.claude/settings.json`; treat it as a hard boundary, not a suggestion.
+- When you need to know which environment variables exist, read `.env.example` or [app/core/config.py](app/core/config.py) instead.
+- Never echo secret values into terminal output, commits, or generated files. Never log one-time tokens, passwords or OAuth details.
+
+## Project overview
+
+`specsentinel-server` is the REST API for SpecSentinel, a web app for authoring NONMEM dataset specifications. The Next.js frontend (`specsentinel-web`) is a separate repo and deployment. The frontend runs at `specsentinel.com` and the API at `api.specsentinel.com`, under `/v1`.
+
+- **Stack:** Python 3.12+ (3.13 locally), FastAPI, Pydantic v2, SQLAlchemy 2.0 (async, asyncpg), Alembic, PostgreSQL, Redis.
+- **Package manager / runner:** uv. Tasks are defined in `pyproject.toml` and run with `uv run poe <task>`.
+
+## Commands
+
+| Task | Command |
+| --- | --- |
+| Start Postgres, Redis, Mailpit, Adminer | `docker compose up -d` |
+| Browse the database | Adminer at http://localhost:8081/?pgsql=postgres&username=specsentinel&db=specsentinel (password `specsentinel`; System must be PostgreSQL) or `uv run poe psql` |
+| Dev server (reload) | `uv run poe dev` → http://localhost:8000/docs. It uses watchfiles via [app/scripts/dev.py](app/scripts/dev.py); don't switch to `uvicorn --reload`, whose Windows reloader kills `uv`/`poe` |
+| Lint / format | `uv run poe lint` / `uv run poe format` |
+| Type-check | `uv run poe typecheck` |
+| Tests | `uv run poe test` |
+| Lint + type-check + tests | `uv run poe check` |
+| New migration from model changes | `uv run poe migration "describe change"` |
+| Apply migrations | `uv run poe migrate` |
+| Export OpenAPI for the frontend | `uv run poe openapi` |
+| Create platform admin | `uv run poe seed` |
+
+Run `uv run poe check` before considering work done. Migrations: always review the generated file in `alembic/versions/`, and run `uv run alembic check` to confirm models and migrations match.
+
+## Architecture
+
+- **Entry:** [app/main.py](app/main.py) `create_app()` registers middleware, exception handlers and routers. `lifespan` handles startup/shutdown.
+- **Config:** [app/core/config.py](app/core/config.py) `Settings` (pydantic-settings). To add a variable, add a typed field there **and** to `.env.example`.
+- **Database:** [app/core/database.py](app/core/database.py) holds the engine, `SessionLocal`, `Base` (with a naming convention) and `get_db`. **Services commit explicitly** (`await db.commit()`). Register every new module's models in [app/models.py](app/models.py) so Alembic sees them.
+- **Modules:** `app/modules/<feature>/` with `router.py` (routes), `schemas.py` (Pydantic request/response), `service.py` (logic, no HTTP) and `models.py` (tables). Add each new router to [app/api/router.py](app/api/router.py).
+- **Auth:** our own access token (15 min) and refresh token (7 days) in httpOnly cookies.
+  - Tokens are created and checked in [app/core/security.py](app/core/security.py); [app/modules/auth/cookies.py](app/modules/auth/cookies.py) sets the cookies.
+  - Refresh tokens are stored in the database and rotated on every refresh, with reuse detection.
+  - Sign-in is by email/password or Google. `REQUIRE_EMAIL_VERIFICATION` decides whether an unverified email can sign in. Code defaults to true; dev `.env` sets false. **Anything that trusts an email address (e.g. accepting an invitation) must check `user.email_verified` itself, whatever that setting is.**
+  - Google sign-in uses Authlib with PKCE: [app/modules/auth/google.py](app/modules/auth/google.py).
+- **Current user:** use the dependencies in [app/api/deps.py](app/api/deps.py):
+  - `CurrentUserDep` gives the `CurrentUser` schema.
+  - `CurrentUserModelDep` gives the ORM `User`.
+  - `require_permission(Permission.X)` checks platform permissions.
+  - **Per-spec access** (owner/editor/reviewer/viewer → `SPEC_ROLE_PERMISSIONS` in [app/modules/auth/permissions.py](app/modules/auth/permissions.py)) is checked in the specs service, not with `require_permission`. A spec the user can't access returns **404, not 403**.
+- **Workspaces:** each user gets a personal workspace at sign-up ([app/modules/workspaces/](app/modules/workspaces/)). Specs will belong to workspaces, so organizations can be added later without a data migration.
+- **Errors:** raise `AppError(status, message)` from [app/core/exceptions/app_error.py](app/core/exceptions/app_error.py). All errors go through [app/core/exceptions/handlers.py](app/core/exceptions/handlers.py), producing `{success: false, message, errorSources, stack?}`. Details are hidden in production unless the error is operational. Database errors are mapped in `db_errors.py`.
+- **Responses:** return Pydantic models directly with `response_model=...` (no success envelope). Lists use `Page[T]` (`{data, meta}`) from [app/shared/pagination.py](app/shared/pagination.py) together with `paginate()` from [app/shared/query_builder.py](app/shared/query_builder.py).
+- **Email:** inject `NotifierDep` and call a method such as `notifier.verification_email(...)`. Emails are sent in the background after the response. Templates are in `app/modules/notifications/templates/` (Jinja2, extending `base.html`). Locally they arrive in Mailpit at http://localhost:8026.
+- **Middleware**, in request order: request ID + access log → CORS (only `FRONTEND_URL`) → Origin check (CSRF) → session (Google sign-in state only) → rate limit (slowapi, Redis).
+- **Rate limits:** `@limiter.limit("10/15 minutes")` on the route, which must accept `request: Request`. Named limits are in [app/core/rate_limit.py](app/core/rate_limit.py).
+
+## Conventions
+
+- JSON is camelCase, Python is snake_case: every schema extends `ApiModel` ([app/shared/schemas.py](app/shared/schemas.py)).
+- Separate input and output schemas (`XCreate`, `XUpdate`, `XRead`).
+- Pass `responses=ERROR_RESPONSES` to every router so error types reach the generated frontend client.
+- Operation IDs are `<tag>-<function name>`, so function names become the frontend client's function names. Name route functions deliberately.
+- **API changes must be additive** (the frontend deploys separately): add optional fields and new endpoints, and never rename or remove ones the live frontend uses. Breaking changes go to `/v2`.
+- Store enums with `str_enum(...)` from [app/shared/models.py](app/shared/models.py) (VARCHAR, not native PG enums).
+- Use `http.HTTPStatus` or plain ints for status codes; status codes and messages are shown to users, so keep messages clear.
+- Tests:
+  - Use the `client`, `db`, `outbox` and `make_user` fixtures from [tests/conftest.py](tests/conftest.py).
+  - Tests needing the database use the `db` fixture. They skip when Postgres isn't running, and fail in CI (`REQUIRE_DB=1`).
+- Track follow-up technical debt in [TODO.md](TODO.md).

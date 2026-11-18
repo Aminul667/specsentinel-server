@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: specsentinel
+          POSTGRES_PASSWORD: specsentinel
+          POSTGRES_DB: specsentinel_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U specsentinel"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+
+    env:
+      REQUIRE_DB: "1" # database tests must run, not skip
+      TEST_DATABASE_URL: postgresql+asyncpg://specsentinel:specsentinel@localhost:5432/specsentinel_test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Configure environment
+        run: cp .env.example .env
+
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Type-check
+        run: uv run pyright
+
+      # Runs on the empty database, before the tests create their own tables
+      - name: Migrations apply and match models
+        env:
+          DATABASE_URL: postgresql+asyncpg://specsentinel:specsentinel@localhost:5432/specsentinel_test
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+
+      - name: Test
+        run: uv run pytest
+
+      - name: Export OpenAPI
+        run: uv run poe openapi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openapi
+          path: openapi.json

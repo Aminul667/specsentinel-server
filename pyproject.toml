@@ -1,0 +1,106 @@
+[project]
+name = "specsentinel-server"
+version = "0.1.0"
+description = "SpecSentinel API — NONMEM dataset specification authoring"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic[email]>=2.11",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "pyjwt>=2.10",
+    "pwdlib[argon2]>=0.2.1",
+    "authlib>=1.3",
+    "httpx>=0.28",
+    "itsdangerous>=2.2",
+    "aiosmtplib>=3.0",
+    "jinja2>=3.1",
+    "slowapi>=0.1.9",
+    "redis>=5.2",
+    "python-multipart>=0.0.20",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "ruff>=0.8",
+    "pyright>=1.1.390",
+    "poethepoet>=0.31",
+    "watchfiles>=1.0",
+]
+
+# ---------------------------------------------------------------------------
+# Tasks: run with `uv run poe <task>`
+# ---------------------------------------------------------------------------
+[tool.poe.tasks]
+# Not `uvicorn --reload`: on Windows its reloader stops uv/poe too (see app/scripts/dev.py)
+dev = { cmd = "python -m app.scripts.dev", help = "Run the API with auto-reload (add --port N to change port)" }
+start = { cmd = "uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers", help = "Run the API (production style)" }
+lint = { cmd = "ruff check .", help = "Lint" }
+format = { cmd = "ruff format .", help = "Format code" }
+typecheck = { cmd = "pyright", help = "Type-check" }
+test = { cmd = "pytest", help = "Run tests" }
+migrate = { cmd = "alembic upgrade head", help = "Apply all migrations" }
+openapi = { cmd = "python -m app.scripts.export_openapi", help = "Write openapi.json for the frontend" }
+psql = { cmd = "docker compose exec postgres psql -U specsentinel -d specsentinel", help = "Open a SQL shell on the dev database" }
+seed = { cmd = "python -m app.scripts.seed", help = "Create the platform admin user" }
+check = { sequence = ["lint", "typecheck", "test"], help = "Lint, type-check and test" }
+
+[tool.poe.tasks.migration]
+help = "Create a migration from model changes: poe migration \"add specs table\""
+cmd = "alembic revision --autogenerate -m \"${message}\""
+args = [{ name = "message", positional = true, required = true }]
+
+# ---------------------------------------------------------------------------
+# Ruff
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "RUF", "ASYNC", "S", "PT"]
+ignore = [
+    "B008", # FastAPI uses function calls (Depends, Query) in defaults
+    "S105", # flags any name containing "token"/"password" (cookie names, enum values)
+    "S106", # same, for keyword arguments such as token_type="access"
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"] # asserts and test secrets are fine in tests
+
+# ---------------------------------------------------------------------------
+# Pyright
+# ---------------------------------------------------------------------------
+[tool.pyright]
+include = ["app", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+# Several dependencies (authlib, slowapi) ship without type information.
+reportMissingTypeStubs = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
+reportUntypedFunctionDecorator = false  # slowapi's @limiter.limit
+
+# ---------------------------------------------------------------------------
+# Pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+filterwarnings = [
+    "ignore::DeprecationWarning:slowapi.*",
+    # authlib warns about its own internal httpx import; nothing to change on our side
+    "ignore:The httpx module is deprecated",
+]

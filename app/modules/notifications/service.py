@@ -1,0 +1,81 @@
+"""One method per kind of email. Each builds the links and queues the email to send
+after the response.
+
+    async def signup(..., notifier: NotifierDep): notifier.verification_email(...)
+"""
+
+from typing import Annotated
+from urllib.parse import urlencode
+
+from fastapi import BackgroundTasks, Depends
+
+from app.core.config import settings
+from app.modules.notifications.email import EmailSender, OutgoingEmail, get_email_sender
+
+
+def frontend_link(path: str, **query: str) -> str:
+    url = f"{settings.FRONTEND_URL}{path}"
+    return f"{url}?{urlencode(query)}" if query else url
+
+
+class Notifier:
+    def __init__(self, background: BackgroundTasks, sender: EmailSender) -> None:
+        self._background = background
+        self._sender = sender
+
+    def _queue(self, email: OutgoingEmail) -> None:
+        self._background.add_task(self._sender.send_safely, email)
+
+    def verification_email(self, *, to: str, name: str, token: str) -> None:
+        link = frontend_link("/verify-email", token=token)
+        hours = settings.EMAIL_VERIFY_TOKEN_EXPIRE_HOURS
+        self._queue(
+            OutgoingEmail(
+                to=to,
+                subject=f"Verify your email for {settings.APP_NAME}",
+                template_name="verify_email",
+                context={"name": name, "link": link, "expires_hours": hours},
+                text=f"Hi {name},\n\nVerify your email address: {link}\n\n"
+                f"This link expires in {hours} hours.",
+            )
+        )
+
+    def password_reset_email(self, *, to: str, name: str, token: str) -> None:
+        link = frontend_link("/reset-password", token=token)
+        minutes = settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
+        self._queue(
+            OutgoingEmail(
+                to=to,
+                subject=f"Reset your {settings.APP_NAME} password",
+                template_name="reset_password",
+                context={"name": name, "link": link, "expires_minutes": minutes},
+                text=f"Hi {name},\n\nReset your password: {link}\n\n"
+                f"This link expires in {minutes} minutes. If you didn't ask for this, "
+                "you can ignore this email.",
+            )
+        )
+
+    def account_exists_email(self, *, to: str, name: str) -> None:
+        login_link = frontend_link("/login")
+        reset_link = frontend_link("/forgot-password")
+        self._queue(
+            OutgoingEmail(
+                to=to,
+                subject=f"You already have a {settings.APP_NAME} account",
+                template_name="account_exists",
+                context={"name": name, "login_link": login_link, "reset_link": reset_link},
+                text=f"Hi {name},\n\nSomeone tried to sign up with this email, but you "
+                f"already have an account.\nSign in: {login_link}\n"
+                f"Forgot your password? {reset_link}",
+            )
+        )
+
+
+def get_notifier(
+    background: BackgroundTasks,
+    sender: Annotated[EmailSender, Depends(get_email_sender)],
+) -> Notifier:
+    return Notifier(background, sender)
+
+
+NotifierDep = Annotated[Notifier, Depends(get_notifier)]

@@ -1,0 +1,120 @@
+"""Application settings, loaded and validated from environment variables / `.env`.
+
+Add a new setting here (with a type and, if optional, a default) and to `.env.example`.
+A missing or invalid required setting stops the app at startup with a clear error.
+"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+AppEnv = Literal["development", "test", "staging", "production"]
+
+_MIN_SECRET_LENGTH = 32
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # --- App ---
+    APP_ENV: AppEnv = "development"
+    APP_NAME: str = "SpecSentinel"
+    API_URL: str
+    FRONTEND_URL: str
+    COOKIE_DOMAIN: str | None = None
+    COOKIE_SECURE: bool = True
+
+    # --- Database / Redis ---
+    DATABASE_URL: str
+    REDIS_URL: str
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_DEFAULT: str = "100/minute"
+    RATE_LIMIT_STORAGE_URI: str | None = None  # defaults to REDIS_URL
+
+    # --- Tokens ---
+    ACCESS_TOKEN_SECRET: SecretStr
+    REFRESH_TOKEN_SECRET: SecretStr
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    # A refresh token reused within this window (e.g. two tabs refreshing at once)
+    # is rejected without being treated as theft.
+    REFRESH_REUSE_GRACE_SECONDS: int = 10
+    EMAIL_VERIFY_TOKEN_EXPIRE_HOURS: int = 24
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 60
+    # When False, users can sign in before verifying their email (a verification email is
+    # still sent). Defaults to True so a missing setting is the safe choice.
+    REQUIRE_EMAIL_VERIFICATION: bool = True
+    SESSION_SECRET: SecretStr
+    JWT_ALGORITHM: str = "HS256"
+
+    # --- Email ---
+    SMTP_HOST: str
+    SMTP_PORT: int = 587
+    SMTP_USER: str | None = None
+    SMTP_PASSWORD: SecretStr | None = None
+    SMTP_FROM: str
+    SMTP_USE_TLS: bool = False
+    SMTP_START_TLS: bool = False
+
+    # --- Google ---
+    GOOGLE_CLIENT_ID: str
+    GOOGLE_CLIENT_SECRET: SecretStr
+    GOOGLE_REDIRECT_URI: str
+
+    @field_validator("COOKIE_DOMAIN", "SMTP_USER", "RATE_LIMIT_STORAGE_URI", mode="before")
+    @classmethod
+    def _empty_string_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("SMTP_PASSWORD", mode="before")
+    @classmethod
+    def _empty_secret_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value:
+            return None
+        return value
+
+    @field_validator("API_URL", "FRONTEND_URL")
+    @classmethod
+    def _strip_trailing_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _check_production_secrets(self) -> "Settings":
+        if self.APP_ENV in ("staging", "production"):
+            for name in ("ACCESS_TOKEN_SECRET", "REFRESH_TOKEN_SECRET", "SESSION_SECRET"):
+                secret: SecretStr = getattr(self, name)
+                value = secret.get_secret_value()
+                if len(value) < _MIN_SECRET_LENGTH or value.startswith("change-me"):
+                    raise ValueError(f"{name} must be a random value of at least 32 characters")
+            if self.ACCESS_TOKEN_SECRET == self.REFRESH_TOKEN_SECRET:
+                raise ValueError("ACCESS_TOKEN_SECRET and REFRESH_TOKEN_SECRET must differ")
+        return self
+
+    @property
+    def is_development(self) -> bool:
+        return self.APP_ENV == "development"
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV == "production"
+
+    @property
+    def rate_limit_storage_uri(self) -> str:
+        return self.RATE_LIMIT_STORAGE_URI or self.REDIS_URL
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        """Origins allowed to make credentialed requests (CORS + CSRF origin check)."""
+        return [self.FRONTEND_URL]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # pyright: ignore[reportCallIssue]  # values come from the environment
+
+
+settings = get_settings()

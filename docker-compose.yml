@@ -1,0 +1,51 @@
+# Local infrastructure for development and tests.
+# The API itself runs on your machine with `uv run poe dev`.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: specsentinel
+      POSTGRES_PASSWORD: specsentinel
+      POSTGRES_DB: specsentinel
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Creates the `specsentinel_test` database used by pytest
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U specsentinel"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Catches all outgoing email locally. Inbox UI: http://localhost:8026
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "1026:1025"   # host 1026 (1025 is often taken by another Mailpit)
+      - "8026:8025"
+
+  # Database browser (like Prisma Studio). Open (pre-selects PostgreSQL; password specsentinel):
+  # http://localhost:8081/?pgsql=postgres&username=specsentinel&db=specsentinel
+  adminer:
+    image: adminer:4.8.1
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "8081:8080"
+    depends_on:
+      - postgres
+
+volumes:
+  postgres-data:

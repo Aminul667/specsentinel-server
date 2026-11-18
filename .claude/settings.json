@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Edit(./.env)",
+      "Read(./.env.local)",
+      "Edit(./.env.local)",
+      "Read(./.env.*.local)",
+      "Edit(./.env.*.local)",
+      "Read(./.env.development)",
+      "Edit(./.env.development)",
+      "Read(./.env.production)",
+      "Edit(./.env.production)",
+      "Read(./.env.test)",
+      "Edit(./.env.test)",
+      "Read(./.env.staging)",
+      "Edit(./.env.staging)",
+      "Bash(cat ./.env*)",
+      "Bash(cat .env*)"
+    ]
+  }
+}

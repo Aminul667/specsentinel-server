@@ -1,0 +1,48 @@
+"""Base schema and common response models.
+
+All API schemas extend `ApiModel`: Python code uses snake_case, JSON uses camelCase
+(`error_sources` ↔ `errorSources`), matching what the frontend expects.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
+
+
+class ApiModel(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        validate_by_name=True,
+        validate_by_alias=True,
+        serialize_by_alias=True,
+        from_attributes=True,
+    )
+
+
+class ErrorSource(ApiModel):
+    path: str
+    message: str
+
+
+class ErrorResponse(ApiModel):
+    success: Literal[False] = False
+    message: str
+    error_sources: list[ErrorSource]
+    stack: str | None = None
+
+
+class MessageResponse(ApiModel):
+    message: str
+
+
+# Declare on routers so error types appear in OpenAPI (and in the generated frontend client)
+ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
+    400: {"model": ErrorResponse},
+    401: {"model": ErrorResponse},
+    403: {"model": ErrorResponse},
+    404: {"model": ErrorResponse},
+    409: {"model": ErrorResponse},
+    422: {"model": ErrorResponse},
+    429: {"model": ErrorResponse},
+}

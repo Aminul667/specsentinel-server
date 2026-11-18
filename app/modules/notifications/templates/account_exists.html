@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<p>Hi {{ name }},</p>
+<p>Someone tried to create an account with this email address, but you already have one.</p>
+<p>You can <a href="{{ login_link }}">sign in</a> with your password or with Google.
+If you've forgotten your password, <a href="{{ reset_link }}">reset it here</a>.</p>
+<p>If this wasn't you, no action is needed.</p>
+{% endblock %}
