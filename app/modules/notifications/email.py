@@ -9,16 +9,18 @@ import logging
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import aiosmtplib
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from app.core.config import Settings, settings
+from app.modules.notifications.email_theme import EMAIL_COLORS, EMAIL_FONT, LOGO_CID
 
 logger = logging.getLogger("app.email")
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
+LOGO_PATH = Path(__file__).parent / "assets" / "logo.png"
 
 
 @dataclass(frozen=True)
@@ -45,10 +47,21 @@ class EmailSender:
             loader=FileSystemLoader(TEMPLATES_DIR),
             autoescape=select_autoescape(["html"]),
         )
+        # Globals are visible in every template and in imported macros (_components.html)
+        cast(dict[str, Any], self._jinja.globals).update(
+            app_name=config.APP_NAME,
+            website_url=config.FRONTEND_URL,
+            support_email=config.SUPPORT_EMAIL,
+            company_address=config.COMPANY_ADDRESS,
+            colors=EMAIL_COLORS,
+            font=EMAIL_FONT,
+            logo_cid=LOGO_CID,
+        )
+        self._logo = LOGO_PATH.read_bytes()
 
     def render(self, template_name: str, context: dict[str, Any]) -> str:
         template = self._jinja.get_template(f"{template_name}.html")
-        return template.render(app_name=self._config.APP_NAME, **context)
+        return template.render(**context)
 
     def build_message(self, email: OutgoingEmail) -> EmailMessage:
         message = EmailMessage()
@@ -57,6 +70,16 @@ class EmailSender:
         message["Subject"] = email.subject
         message.set_content(email.text)
         message.add_alternative(self.render(email.template_name, email.context), subtype="html")
+        # Embed the logo so it shows without loading remote images (src="cid:...")
+        html_part = message.get_body(preferencelist=("html",))
+        if isinstance(html_part, EmailMessage):
+            html_part.add_related(
+                self._logo,
+                maintype="image",
+                subtype="png",
+                cid=f"<{LOGO_CID}>",
+                filename="logo.png",
+            )
         for attachment in email.attachments:
             maintype, _, subtype = attachment.mime_type.partition("/")
             message.add_attachment(

@@ -1,0 +1,58 @@
+{#
+  Building blocks for email content. Import in a template:
+    {% import "_components.html" as ui %}
+  Everything uses tables and inline styles: many email clients ignore <style>.
+#}
+
+{# Main call-to-action button #}
+{% macro button(url, label) -%}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 28px;">
+  <tr>
+    <td style="border-radius:6px;background:{{ colors.primary }};">
+      <a href="{{ url }}" target="_blank"
+         style="display:inline-block;padding:13px 26px;font-family:{{ font }};font-size:15px;font-weight:600;line-height:1;color:{{ colors.on_primary }};text-decoration:none;border-radius:6px;">{{ label }}</a>
+    </td>
+  </tr>
+</table>
+{%- endmacro %}
+
+{# Highlighted box for a key detail: expiry time, a code, a deadline #}
+{% macro tip(label="Tip") -%}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px;">
+  <tr>
+    <td style="background:{{ colors.tip_bg }};border-left:4px solid {{ colors.primary }};border-radius:6px;padding:16px 20px;font-family:{{ font }};font-size:14px;line-height:1.6;color:{{ colors.tip_text }};">
+      {% if label %}<strong style="color:{{ colors.primary }};">{{ label }}:</strong> {% endif %}{{ caller() }}
+    </td>
+  </tr>
+</table>
+{%- endmacro %}
+
+{# Two side-by-side items (stack on phones). items: [{title, text, url, link_label}] #}
+{% macro features(items) -%}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 8px;">
+  <tr>
+    {% for item in items[:2] %}
+    <td class="stack" valign="top" width="50%" style="padding:0 {{ '16px' if loop.first else '0' }} 20px {{ '0' if loop.first else '16px' }};font-family:{{ font }};">
+      <p style="margin:0 0 6px;font-size:15px;font-weight:700;color:{{ colors.text }};">{{ item.title }}</p>
+      <p style="margin:0 0 10px;font-size:14px;line-height:1.6;color:{{ colors.muted }};">{{ item.text }}</p>
+      {% if item.url %}<a href="{{ item.url }}" target="_blank" style="font-size:14px;font-weight:600;color:{{ colors.primary }};text-decoration:none;">{{ item.link_label or "Learn more" }} &rarr;</a>{% endif %}
+    </td>
+    {% endfor %}
+  </tr>
+</table>
+{%- endmacro %}
+
+{# Horizontal rule #}
+{% macro divider() -%}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;">
+  <tr><td style="border-top:1px solid {{ colors.border }};font-size:0;line-height:0;">&nbsp;</td></tr>
+</table>
+{%- endmacro %}
+
+{# "If the button doesn't work" fallback with the raw link #}
+{% macro link_fallback(url) -%}
+<p style="margin:0 0 24px;font-family:{{ font }};font-size:13px;line-height:1.6;color:{{ colors.muted }};">
+  If the button doesn't work, copy this link into your browser:<br>
+  <a href="{{ url }}" target="_blank" style="color:{{ colors.primary }};word-break:break-all;">{{ url }}</a>
+</p>
+{%- endmacro %}

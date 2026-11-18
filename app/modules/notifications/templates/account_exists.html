@@ -1,8 +1,19 @@
 {% extends "base.html" %}
+{% import "_components.html" as ui %}
+
+{% block title %}You already have an account{% endblock %}
+{% block preheader %}Someone tried to sign up with your email. You can sign in instead.{% endblock %}
+{% block eyebrow %}Account notice{% endblock %}
+{% block headline %}You already have an account{% endblock %}
+
 {% block content %}
-<p>Hi {{ name }},</p>
-<p>Someone tried to create an account with this email address, but you already have one.</p>
-<p>You can <a href="{{ login_link }}">sign in</a> with your password or with Google.
-If you've forgotten your password, <a href="{{ reset_link }}">reset it here</a>.</p>
-<p>If this wasn't you, no action is needed.</p>
+<p style="margin:0 0 24px;">Hi {{ name }}, someone tried to create a {{ app_name }} account with this email address, but you already have one. You can sign in with your password or with Google.</p>
+
+{{ ui.button(login_link, "Sign in") }}
+
+{% call ui.tip("Forgot your password?") %}<a href="{{ reset_link }}" target="_blank" style="color:{{ colors.primary }};font-weight:600;">Reset it here</a>. The link we send you is valid for a short time.{% endcall %}
+
+<p style="margin:0 0 8px;">If this wasn't you, no action is needed. Your account hasn't changed.</p>
 {% endblock %}
+
+{% block footer_reason %}You're receiving this because someone tried to sign up for {{ app_name }} with this address.{% endblock %}

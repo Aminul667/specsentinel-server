@@ -57,13 +57,23 @@ class Settings(BaseSettings):
     SMTP_FROM: str
     SMTP_USE_TLS: bool = False
     SMTP_START_TLS: bool = False
+    # Shown in every email's footer when set
+    SUPPORT_EMAIL: str | None = None
+    COMPANY_ADDRESS: str | None = None
 
     # --- Google ---
     GOOGLE_CLIENT_ID: str
     GOOGLE_CLIENT_SECRET: SecretStr
     GOOGLE_REDIRECT_URI: str
 
-    @field_validator("COOKIE_DOMAIN", "SMTP_USER", "RATE_LIMIT_STORAGE_URI", mode="before")
+    @field_validator(
+        "COOKIE_DOMAIN",
+        "SMTP_USER",
+        "RATE_LIMIT_STORAGE_URI",
+        "SUPPORT_EMAIL",
+        "COMPANY_ADDRESS",
+        mode="before",
+    )
     @classmethod
     def _empty_string_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():

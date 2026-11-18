@@ -116,9 +116,11 @@ async def _issue_tokens(
 
 def _ensure_can_sign_in(user: User) -> None:
     if user.is_deleted:
-        raise AppError(401, INVALID_CREDENTIALS)
+        raise AppError(401, INVALID_CREDENTIALS, code="invalid_credentials")
     if user.status == UserStatus.BLOCKED:
-        raise AppError(403, "This account has been blocked. Please contact support.")
+        raise AppError(
+            403, "This account has been blocked. Please contact support.", code="account_blocked"
+        )
 
 
 async def start_session(db: AsyncSession, user: User, client: ClientInfo) -> SessionTokens:
@@ -331,12 +333,16 @@ async def authenticate(db: AsyncSession, email: str, password: str) -> User:
     user = await users_service.get_by_email(db, email)
     if user is None or user.password_hash is None:
         verify_password_dummy()  # same timing as a real check
-        raise AppError(401, INVALID_CREDENTIALS)
+        raise AppError(401, INVALID_CREDENTIALS, code="invalid_credentials")
     if not verify_password(password, user.password_hash):
-        raise AppError(401, INVALID_CREDENTIALS)
+        raise AppError(401, INVALID_CREDENTIALS, code="invalid_credentials")
     _ensure_can_sign_in(user)
     if settings.REQUIRE_EMAIL_VERIFICATION and not user.email_verified:
-        raise AppError(403, "Please verify your email address before signing in.")
+        raise AppError(
+            403,
+            "Please verify your email address before signing in.",
+            code="email_not_verified",
+        )
     return user
 
 

@@ -1,0 +1,65 @@
+"""Send one of every email template to your SMTP server, to see how they look.
+
+    uv run poe emails            # to preview@example.com
+    uv run poe emails you@x.com  # to another address
+
+Meant for Mailpit (docker compose): open http://localhost:8026. With a real SMTP
+server in .env these are real emails, so use your own address.
+"""
+
+import asyncio
+import sys
+
+from app.core.config import settings
+from app.modules.notifications.email import EmailSender, OutgoingEmail
+from app.modules.notifications.service import frontend_link
+
+
+def _samples(to: str) -> list[OutgoingEmail]:
+    return [
+        OutgoingEmail(
+            to=to,
+            subject=f"[Preview] Verify your email for {settings.APP_NAME}",
+            template_name="verify_email",
+            context={
+                "name": "Ann",
+                "link": frontend_link("/verify-email", token="preview-token"),
+                "expires_hours": settings.EMAIL_VERIFY_TOKEN_EXPIRE_HOURS,
+            },
+            text="Preview of the verification email.",
+        ),
+        OutgoingEmail(
+            to=to,
+            subject=f"[Preview] Reset your {settings.APP_NAME} password",
+            template_name="reset_password",
+            context={
+                "name": "Ann",
+                "link": frontend_link("/reset-password", token="preview-token"),
+                "expires_minutes": settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
+            },
+            text="Preview of the password reset email.",
+        ),
+        OutgoingEmail(
+            to=to,
+            subject=f"[Preview] You already have a {settings.APP_NAME} account",
+            template_name="account_exists",
+            context={
+                "name": "Ann",
+                "login_link": frontend_link("/login"),
+                "reset_link": frontend_link("/forgot-password"),
+            },
+            text="Preview of the account-exists email.",
+        ),
+    ]
+
+
+async def main() -> None:
+    to = sys.argv[1] if len(sys.argv) > 1 else "preview@example.com"
+    sender = EmailSender(settings)
+    for email in _samples(to):
+        await sender.send(email)
+        print(f"Sent {email.template_name} to {to}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

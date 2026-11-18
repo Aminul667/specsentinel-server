@@ -48,6 +48,8 @@ test = { cmd = "pytest", help = "Run tests" }
 migrate = { cmd = "alembic upgrade head", help = "Apply all migrations" }
 openapi = { cmd = "python -m app.scripts.export_openapi", help = "Write openapi.json for the frontend" }
 psql = { cmd = "docker compose exec postgres psql -U specsentinel -d specsentinel", help = "Open a SQL shell on the dev database" }
+structure = { cmd = "python scripts/project_structure.py", help = "Regenerate project-structure.ini" }
+emails = { cmd = "python -m app.scripts.preview_emails", help = "Send one of every email to Mailpit to preview them" }
 seed = { cmd = "python -m app.scripts.seed", help = "Create the platform admin user" }
 check = { sequence = ["lint", "typecheck", "test"], help = "Lint, type-check and test" }
 
@@ -79,7 +81,7 @@ ignore = [
 # Pyright
 # ---------------------------------------------------------------------------
 [tool.pyright]
-include = ["app", "tests"]
+include = ["app", "tests", "scripts"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 venvPath = "."

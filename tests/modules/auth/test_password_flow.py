@@ -32,6 +32,7 @@ async def test_signup_verify_login_logout(
         "/v1/auth/login", json={"email": "ann@example.com", "password": TEST_PASSWORD}
     )
     assert response.status_code == 403
+    assert response.json()["code"] == "email_not_verified"
 
     # Verifying signs the user in
     response = await client.post(
@@ -86,6 +87,7 @@ async def test_wrong_password_and_unknown_email_look_the_same(
     )
     assert wrong.status_code == unknown.status_code == 401
     assert wrong.json()["message"] == unknown.json()["message"] == "Invalid email or password."
+    assert wrong.json()["code"] == unknown.json()["code"] == "invalid_credentials"
 
 
 async def test_forgot_and_reset_password(

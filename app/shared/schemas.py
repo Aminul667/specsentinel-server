@@ -29,7 +29,17 @@ class ErrorResponse(ApiModel):
     success: Literal[False] = False
     message: str
     error_sources: list[ErrorSource]
+    # Machine-readable error code for errors the frontend handles specially
+    code: str | None = None
     stack: str | None = None
+
+
+# Codes the frontend may branch on. Add new ones here so they're documented in one place.
+ERROR_CODES = {
+    "invalid_credentials": "Wrong email or password",
+    "email_not_verified": "Password is right but the email hasn't been verified yet",
+    "account_blocked": "The account is blocked",
+}
 
 
 class MessageResponse(ApiModel):

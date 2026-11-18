@@ -31,8 +31,10 @@ Guidance for Claude Code when working in this repository.
 | Apply migrations | `uv run poe migrate` |
 | Export OpenAPI for the frontend | `uv run poe openapi` |
 | Create platform admin | `uv run poe seed` |
+| Regenerate project-structure.ini | `uv run poe structure` |
+| Preview every email in Mailpit | `uv run poe emails` |
 
-Run `uv run poe check` before considering work done. Migrations: always review the generated file in `alembic/versions/`, and run `uv run alembic check` to confirm models and migrations match.
+Run `uv run poe check` before considering work done. **After adding, moving or removing any file or folder, run `uv run poe structure`** so [project-structure.ini](project-structure.ini) stays current. Migrations: always review the generated file in `alembic/versions/`, and run `uv run alembic check` to confirm models and migrations match.
 
 ## Architecture
 
@@ -51,9 +53,13 @@ Run `uv run poe check` before considering work done. Migrations: always review t
   - `require_permission(Permission.X)` checks platform permissions.
   - **Per-spec access** (owner/editor/reviewer/viewer → `SPEC_ROLE_PERMISSIONS` in [app/modules/auth/permissions.py](app/modules/auth/permissions.py)) is checked in the specs service, not with `require_permission`. A spec the user can't access returns **404, not 403**.
 - **Workspaces:** each user gets a personal workspace at sign-up ([app/modules/workspaces/](app/modules/workspaces/)). Specs will belong to workspaces, so organizations can be added later without a data migration.
-- **Errors:** raise `AppError(status, message)` from [app/core/exceptions/app_error.py](app/core/exceptions/app_error.py). All errors go through [app/core/exceptions/handlers.py](app/core/exceptions/handlers.py), producing `{success: false, message, errorSources, stack?}`. Details are hidden in production unless the error is operational. Database errors are mapped in `db_errors.py`.
+- **Errors:** raise `AppError(status, message)` (add `code="..."` when the frontend must react to that specific error; list codes in `ERROR_CODES` in [app/shared/schemas.py](app/shared/schemas.py)) from [app/core/exceptions/app_error.py](app/core/exceptions/app_error.py). All errors go through [app/core/exceptions/handlers.py](app/core/exceptions/handlers.py), producing `{success: false, message, errorSources, stack?}`. Details are hidden in production unless the error is operational. Database errors are mapped in `db_errors.py`.
 - **Responses:** return Pydantic models directly with `response_model=...` (no success envelope). Lists use `Page[T]` (`{data, meta}`) from [app/shared/pagination.py](app/shared/pagination.py) together with `paginate()` from [app/shared/query_builder.py](app/shared/query_builder.py).
-- **Email:** inject `NotifierDep` and call a method such as `notifier.verification_email(...)`. Emails are sent in the background after the response. Templates are in `app/modules/notifications/templates/` (Jinja2, extending `base.html`). Locally they arrive in Mailpit at http://localhost:8026.
+- **Email:** inject `NotifierDep` and call a method such as `notifier.verification_email(...)`. Emails are sent in the background after the response. Locally they arrive in Mailpit at http://localhost:8026; `uv run poe emails` sends one of every template there to preview them.
+  - Every template extends [templates/base.html](app/modules/notifications/templates/base.html) (teal header with the embedded logo, white body, dark teal footer) and fills its blocks: `preheader`, `eyebrow`, `headline`, `content`, `footer_reason`.
+  - Build content from the macros in [_components.html](app/modules/notifications/templates/_components.html): `ui.button`, `ui.tip`, `ui.features`, `ui.divider`, `ui.link_fallback`. Use tables and inline styles only.
+  - Colours come from [email_theme.py](app/modules/notifications/email_theme.py) (`colors.primary`…), never hex in templates. They mirror the client's `globals.css` tokens in hex (email clients can't read oklch/CSS variables): **when a token changes in the client, update it there too.**
+  - Every new template needs a plain-text `text=` version and an entry in `app/scripts/preview_emails.py` and `tests/modules/notifications/test_email_templates.py`.
 - **Middleware**, in request order: request ID + access log → CORS (only `FRONTEND_URL`) → Origin check (CSRF) → session (Google sign-in state only) → rate limit (slowapi, Redis).
 - **Rate limits:** `@limiter.limit("10/15 minutes")` on the route, which must accept `request: Request`. Named limits are in [app/core/rate_limit.py](app/core/rate_limit.py).
 

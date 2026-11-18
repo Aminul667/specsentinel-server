@@ -39,6 +39,7 @@ def _error_response(
     exc: BaseException,
     is_operational: bool,
     headers: Mapping[str, str] | None = None,
+    code: str | None = None,
 ) -> JSONResponse:
     expose_details = settings.is_development or is_operational
     safe_message = generic_message_for_status(status_code)
@@ -50,6 +51,7 @@ def _error_response(
             if expose_details
             else [ErrorSource(path="", message=safe_message)]
         ),
+        code=code if expose_details else None,
         stack="".join(traceback.format_exception(exc)) if settings.is_development else None,
     )
     return JSONResponse(
@@ -69,6 +71,7 @@ async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
         error_sources=None,
         exc=err,
         is_operational=err.is_operational,
+        code=err.code,
     )
 
 

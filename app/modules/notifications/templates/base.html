@@ -1,31 +1,101 @@
+{#
+  Layout for every SpecSentinel email: teal header with logo, white body, dark teal
+  footer. Templates extend it and fill these blocks:
+    preheader (inbox preview text), eyebrow (small label), headline, content,
+    footer_reason (why they got it), and optionally header_right, signoff,
+    footer_preferences (e.g. notification settings link).
+  Colours come from email_theme.py, mirroring the app's globals.css tokens.
+#}
+{% import "_components.html" as ui %}
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{{ app_name }}</title>
-  </head>
-  <body style="margin:0;padding:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#1f2933;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;">
-      <tr>
-        <td align="center">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:8px;padding:32px;">
-            <tr>
-              <td style="font-size:20px;font-weight:bold;padding-bottom:24px;">{{ app_name }}</td>
-            </tr>
-            <tr>
-              <td style="font-size:15px;line-height:1.6;">
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="x-apple-disable-message-reformatting">
+  {# Ask clients to keep the designed (light) colours #}
+  <meta name="color-scheme" content="light">
+  <meta name="supported-color-schemes" content="light">
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <style>
+    /* Only progressive enhancements: the layout works without this block */
+    @media (max-width: 620px) {
+      .container { width: 100% !important; }
+      .px { padding-left: 24px !important; padding-right: 24px !important; }
+      .stack { display: block !important; width: 100% !important; padding-left: 0 !important; padding-right: 0 !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background:{{ colors.page }};">
+  {# Preview text shown next to the subject in the inbox (hidden in the email) #}
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{% block preheader %}{% endblock %}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ colors.page }};">
+    <tr>
+      <td align="center" style="padding:32px 12px;">
+        <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;background:{{ colors.surface }};border-radius:10px;overflow:hidden;">
+
+          {# ---------------------------------------------------------- Header #}
+          <tr>
+            <td class="px" style="background:{{ colors.primary }};padding:20px 40px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td valign="middle">
+                    <a href="{{ website_url }}" target="_blank" style="text-decoration:none;">
+                      <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                        <tr>
+                          <td valign="middle" style="background:{{ colors.surface }};border-radius:8px;padding:4px;">
+                            <img src="cid:{{ logo_cid }}" width="28" height="26" alt="" style="display:block;border:0;">
+                          </td>
+                          <td valign="middle" style="padding-left:10px;font-family:{{ font }};font-size:19px;font-weight:700;color:{{ colors.on_primary }};">{{ app_name }}</td>
+                        </tr>
+                      </table>
+                    </a>
+                  </td>
+                  <td align="right" valign="middle" style="font-family:{{ font }};font-size:12px;color:{{ colors.on_primary }};">{% block header_right %}{% endblock %}</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          {# ------------------------------------------------------------ Body #}
+          <tr>
+            <td class="px" style="padding:40px 40px 32px;font-family:{{ font }};">
+              {% set eyebrow %}{% block eyebrow %}{% endblock %}{% endset %}
+              {% if eyebrow | trim %}
+              <p style="margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:{{ colors.primary }};">{{ eyebrow | trim }}</p>
+              {% endif %}
+              <h1 style="margin:0 0 16px;font-family:{{ font }};font-size:26px;line-height:1.25;font-weight:700;color:{{ colors.text }};">{% block headline %}{% endblock %}</h1>
+              <div style="font-size:15px;line-height:1.65;color:{{ colors.muted }};">
                 {% block content %}{% endblock %}
-              </td>
-            </tr>
-            <tr>
-              <td style="font-size:12px;color:#7b8794;padding-top:32px;">
-                This is an automated message. Please do not reply.
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
+              </div>
+
+              {% block signoff %}
+              {{ ui.divider() }}
+              {% if support_email %}
+              <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:{{ colors.muted }};">Questions? Contact us at <a href="mailto:{{ support_email }}" style="color:{{ colors.primary }};">{{ support_email }}</a>.</p>
+              {% endif %}
+              <p style="margin:0;font-size:14px;line-height:1.6;color:{{ colors.muted }};">Thanks,<br><strong style="color:{{ colors.text }};">The {{ app_name }} team</strong></p>
+              {% endblock %}
+            </td>
+          </tr>
+
+          {# ---------------------------------------------------------- Footer #}
+          <tr>
+            <td class="px" align="center" style="background:{{ colors.footer }};padding:24px 40px;font-family:{{ font }};font-size:12px;line-height:1.7;color:{{ colors.on_footer }};">
+              <p style="margin:0 0 10px;">
+                <a href="{{ website_url }}" target="_blank" style="color:{{ colors.on_footer }};text-decoration:none;font-weight:600;">Website</a>
+                {% if support_email %}&nbsp;&bull;&nbsp;<a href="mailto:{{ support_email }}" style="color:{{ colors.on_footer }};text-decoration:none;font-weight:600;">Contact</a>{% endif %}
+              </p>
+              {% if company_address %}<p style="margin:0;">{{ company_address }}</p>{% endif %}
+              <p style="margin:0;">{% block footer_reason %}You're receiving this email because of your {{ app_name }} account.{% endblock %}</p>
+              {% block footer_preferences %}{% endblock %}
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
 </html>
