@@ -44,6 +44,7 @@ async def test_signup_verify_login_logout(
     assert me["hasPassword"] is True
     assert "accessToken" in client.cookies
     assert "refreshToken" in client.cookies
+    assert client.cookies["signedIn"] == "1"  # session hint for the frontend
 
     # The verification link works only once
     response = await client.post(
@@ -59,6 +60,7 @@ async def test_signup_verify_login_logout(
     assert workspaces[0]["role"] == "owner"
 
     assert (await client.post("/v1/auth/logout")).status_code == 204
+    assert "signedIn" not in client.cookies
     assert (await client.get("/v1/auth/me")).status_code == 401
 
 

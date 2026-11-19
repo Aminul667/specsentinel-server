@@ -67,3 +67,14 @@ async def test_logout_revokes_refresh_token(
 
     assert (await client.post("/v1/auth/logout")).status_code == 204
     assert (await _refresh_with(token)).status_code == 401
+
+
+async def test_me_restores_missing_session_hint(
+    client: httpx.AsyncClient, make_user: UserFactory
+) -> None:
+    await make_user("ann@example.com")
+    await login(client, "ann@example.com")
+    client.cookies.delete("signedIn")
+
+    assert (await client.get("/v1/auth/me")).status_code == 200
+    assert client.cookies["signedIn"] == "1"

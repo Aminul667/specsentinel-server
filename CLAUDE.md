@@ -45,6 +45,7 @@ Run `uv run poe check` before considering work done. **After adding, moving or r
 - **Auth:** our own access token (15 min) and refresh token (7 days) in httpOnly cookies.
   - Tokens are created and checked in [app/core/security.py](app/core/security.py); [app/modules/auth/cookies.py](app/modules/auth/cookies.py) sets the cookies.
   - Refresh tokens are stored in the database and rotated on every refresh, with reuse detection.
+  - A `signedIn=1` session-hint cookie (no credentials) is set with the session, re-set by `/auth/me` and cleared on logout or a failed refresh. The frontend's proxy uses it to route between auth and signed-in pages; never trust it for access.
   - Sign-in is by email/password or Google. `REQUIRE_EMAIL_VERIFICATION` decides whether an unverified email can sign in. Code defaults to true; dev `.env` sets false. **Anything that trusts an email address (e.g. accepting an invitation) must check `user.email_verified` itself, whatever that setting is.**
   - Google sign-in uses Authlib with PKCE: [app/modules/auth/google.py](app/modules/auth/google.py).
 - **Current user:** use the dependencies in [app/api/deps.py](app/api/deps.py):
@@ -67,6 +68,7 @@ Run `uv run poe check` before considering work done. **After adding, moving or r
 
 - JSON is camelCase, Python is snake_case: every schema extends `ApiModel` ([app/shared/schemas.py](app/shared/schemas.py)).
 - Separate input and output schemas (`XCreate`, `XUpdate`, `XRead`).
+- **Give every route a docstring whose first sentence says what it does.** It's shown on `/docs`, in the generated frontend code and in the client's API_COVERAGE.md.
 - Pass `responses=ERROR_RESPONSES` to every router so error types reach the generated frontend client.
 - Operation IDs are `<tag>-<function name>`, so function names become the frontend client's function names. Name route functions deliberately.
 - **API changes must be additive** (the frontend deploys separately): add optional fields and new endpoints, and never rename or remove ones the live frontend uses. Breaking changes go to `/v2`.

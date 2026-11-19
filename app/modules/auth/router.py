@@ -25,7 +25,12 @@ from app.core.rate_limit import (
     limiter,
 )
 from app.modules.auth import google, service
-from app.modules.auth.cookies import REFRESH_TOKEN_COOKIE, clear_auth_cookies, set_auth_cookies
+from app.modules.auth.cookies import (
+    REFRESH_TOKEN_COOKIE,
+    clear_auth_cookies,
+    set_auth_cookies,
+    set_session_hint,
+)
 from app.modules.auth.schemas import (
     ChangePasswordRequest,
     CurrentUser,
@@ -115,6 +120,7 @@ async def verify_email(
 async def resend_verification(
     request: Request, data: EmailRequest, db: DbSession, notifier: NotifierDep
 ) -> MessageResponse:
+    """Send a new verification email. Same response whether or not the email exists."""
     await service.resend_verification(db, data.email, notifier)
     return MessageResponse(message=_CHECK_EMAIL)
 
@@ -124,6 +130,10 @@ async def resend_verification(
 async def login(
     request: Request, data: LoginRequest, response: Response, db: DbSession
 ) -> CurrentUser:
+    """Sign in with email and password; sets the auth cookies.
+
+    Errors carry a `code`: `invalid_credentials`, `email_not_verified` or `account_blocked`.
+    """
     user = await service.authenticate(db, data.email, data.password)
     tokens = await service.start_session(db, user, _client_info(request))
     set_auth_cookies(response, access_token=tokens.access_token, refresh_token=tokens.refresh_token)
@@ -135,6 +145,7 @@ async def login(
 async def forgot_password(
     request: Request, data: EmailRequest, db: DbSession, notifier: NotifierDep
 ) -> MessageResponse:
+    """Email a password-reset link. Same response whether or not the email exists."""
     await service.forgot_password(db, data.email, notifier)
     return MessageResponse(message=_CHECK_EMAIL)
 
@@ -219,7 +230,9 @@ async def logout(request: Request, db: DbSession) -> Response:
 
 
 @router.get("/me", response_model=CurrentUser)
-async def me(user: CurrentUserDep) -> CurrentUser:
+async def me(user: CurrentUserDep, response: Response) -> CurrentUser:
+    """The signed-in user: profile, linked sign-in providers and permissions."""
+    set_session_hint(response)
     return user
 
 
