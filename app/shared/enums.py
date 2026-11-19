@@ -38,10 +38,27 @@ class WorkspaceRole(StrEnum):
     MEMBER = "member"
 
 
-class SpecRole(StrEnum):
-    """A user's role on one specific spec."""
+class MemberRole(StrEnum):
+    """A user's role on a project, a study or a specification (see access rules)."""
 
     OWNER = "owner"
     EDITOR = "editor"
     REVIEWER = "reviewer"
     VIEWER = "viewer"
+
+
+class DatasetType(StrEnum):
+    """Kind of analysis dataset a specification describes. The value is used in the
+    specification identifier (SPEC-<study>-<type>), so keep it short and uppercase."""
+
+    PPK = "PPK"  # population PK
+    PKPD = "PKPD"  # PK/PD
+    ER = "ER"  # exposure-response
+    OTH = "OTH"  # other
+
+
+class SpecVersionStatus(StrEnum):
+    DRAFT = "draft"
+    IN_REVIEW = "in_review"
+    APPROVED = "approved"
+    CHANGES_REQUESTED = "changes_requested"

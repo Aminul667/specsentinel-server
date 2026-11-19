@@ -5,6 +5,9 @@ Add each new module's `models` here.
 
 from app.core.database import Base
 from app.modules.auth.models import AuthIdentity, AuthToken, RefreshToken
+from app.modules.projects.models import Project, ProjectMember
+from app.modules.specs.models import Spec, SpecMember, SpecVersion
+from app.modules.studies.models import Study, StudyMember
 from app.modules.users.models import User
 from app.modules.workspaces.models import Workspace, WorkspaceMember
 
@@ -12,7 +15,14 @@ __all__ = [
     "AuthIdentity",
     "AuthToken",
     "Base",
+    "Project",
+    "ProjectMember",
     "RefreshToken",
+    "Spec",
+    "SpecMember",
+    "SpecVersion",
+    "Study",
+    "StudyMember",
     "User",
     "Workspace",
     "WorkspaceMember",

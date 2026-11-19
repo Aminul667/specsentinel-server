@@ -4,12 +4,13 @@ Endpoints check a permission, never a role name, so changing what a role may do 
 means editing these tables.
 
 - PLATFORM_ROLE_PERMISSIONS: account-wide (checked with `require_permission`).
-- SPEC_ROLE_PERMISSIONS: per spec (used by the specs module's access check).
+- MEMBER_ROLE_PERMISSIONS: on a project, a study or a specification (checked through
+  `app.modules.access`, which works out the user's effective role there).
 """
 
 from enum import StrEnum
 
-from app.shared.enums import PlatformRole, SpecRole
+from app.shared.enums import MemberRole, PlatformRole
 
 
 class Permission(StrEnum):
@@ -17,15 +18,15 @@ class Permission(StrEnum):
     USERS_MANAGE = "users:manage"
     LIBRARY_MANAGE = "library:manage"
 
-    # Per spec
-    SPEC_READ = "spec:read"
-    SPEC_EXPORT = "spec:export"
-    SPEC_COMMENT = "spec:comment"
-    SPEC_REVIEW = "spec:review"
-    SPEC_EDIT = "spec:edit"
-    SPEC_SHARE = "spec:share"
-    SPEC_APPROVE = "spec:approve"
-    SPEC_DELETE = "spec:delete"
+    # On a project, study or specification
+    VIEW = "view"
+    EXPORT = "export"
+    COMMENT = "comment"
+    REVIEW = "review"
+    EDIT = "edit"  # change it, and create things inside it (studies, specifications)
+    SHARE = "share"
+    APPROVE = "approve"
+    DELETE = "delete"
 
 
 PLATFORM_ROLE_PERMISSIONS: dict[PlatformRole, frozenset[Permission]] = {
@@ -33,18 +34,35 @@ PLATFORM_ROLE_PERMISSIONS: dict[PlatformRole, frozenset[Permission]] = {
     PlatformRole.USER: frozenset(),
 }
 
-_VIEWER = frozenset({Permission.SPEC_READ, Permission.SPEC_EXPORT})
-_REVIEWER = _VIEWER | {Permission.SPEC_COMMENT, Permission.SPEC_REVIEW}
-_EDITOR = _REVIEWER | {Permission.SPEC_EDIT}
-_OWNER = _EDITOR | {Permission.SPEC_SHARE, Permission.SPEC_APPROVE, Permission.SPEC_DELETE}
+_VIEWER = frozenset({Permission.VIEW, Permission.EXPORT})
+_REVIEWER = _VIEWER | {Permission.COMMENT, Permission.REVIEW}
+_EDITOR = _REVIEWER | {Permission.EDIT}
+_OWNER = _EDITOR | {Permission.SHARE, Permission.APPROVE, Permission.DELETE}
 
-SPEC_ROLE_PERMISSIONS: dict[SpecRole, frozenset[Permission]] = {
-    SpecRole.VIEWER: _VIEWER,
-    SpecRole.REVIEWER: _REVIEWER,
-    SpecRole.EDITOR: _EDITOR,
-    SpecRole.OWNER: _OWNER,
+MEMBER_ROLE_PERMISSIONS: dict[MemberRole, frozenset[Permission]] = {
+    MemberRole.VIEWER: _VIEWER,
+    MemberRole.REVIEWER: _REVIEWER,
+    MemberRole.EDITOR: _EDITOR,
+    MemberRole.OWNER: _OWNER,
+}
+
+# Higher number = more rights; the effective role is the highest that applies
+ROLE_RANK: dict[MemberRole, int] = {
+    MemberRole.VIEWER: 1,
+    MemberRole.REVIEWER: 2,
+    MemberRole.EDITOR: 3,
+    MemberRole.OWNER: 4,
 }
 
 
 def platform_permissions(role: PlatformRole) -> frozenset[Permission]:
     return PLATFORM_ROLE_PERMISSIONS.get(role, frozenset())
+
+
+def highest_role(*roles: MemberRole | None) -> MemberRole | None:
+    present = [role for role in roles if role is not None]
+    return max(present, key=ROLE_RANK.__getitem__) if present else None
+
+
+def member_permissions(role: MemberRole | None) -> list[str]:
+    return sorted(MEMBER_ROLE_PERMISSIONS[role]) if role else []

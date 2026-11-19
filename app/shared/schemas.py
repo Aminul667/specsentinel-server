@@ -4,9 +4,9 @@ All API schemas extend `ApiModel`: Python code uses snake_case, JSON uses camelC
 (`error_sources` ↔ `errorSources`), matching what the frontend expects.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints
 from pydantic.alias_generators import to_camel
 
 
@@ -56,3 +56,39 @@ ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
     422: {"model": ErrorResponse},
     429: {"model": ErrorResponse},
 }
+
+
+# --- Reusable field types -------------------------------------------------------------
+
+
+def _blank_to_none(value: object) -> object:
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+# Optional free text: trimmed; "" becomes None (clears the field on update)
+# (the length limit sits on the text type, so None is always allowed)
+OptionalShortText = Annotated[
+    Annotated[str, StringConstraints(max_length=50)] | None, BeforeValidator(_blank_to_none)
+]
+OptionalName = Annotated[
+    Annotated[str, StringConstraints(max_length=100)] | None, BeforeValidator(_blank_to_none)
+]
+OptionalTitle = Annotated[
+    Annotated[str, StringConstraints(max_length=200)] | None, BeforeValidator(_blank_to_none)
+]
+OptionalLongText = Annotated[
+    Annotated[str, StringConstraints(max_length=5000)] | None, BeforeValidator(_blank_to_none)
+]
+
+
+# Short identifiers such as project codes (BX-100) and study numbers (1001): letters,
+# digits, ".", "_" and "-"; stored uppercase.
+Identifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+    ),
+]

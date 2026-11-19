@@ -6,6 +6,9 @@ Add each new module's router here.
 from fastapi import APIRouter
 
 from app.modules.auth.router import router as auth_router
+from app.modules.projects.router import router as projects_router
+from app.modules.specs.router import router as specs_router
+from app.modules.studies.router import router as studies_router
 from app.modules.users.router import router as users_router
 from app.modules.workspaces.router import router as workspaces_router
 
@@ -14,3 +17,6 @@ api_router = APIRouter(prefix="/v1")
 api_router.include_router(auth_router)
 api_router.include_router(users_router)
 api_router.include_router(workspaces_router)
+api_router.include_router(projects_router)
+api_router.include_router(studies_router)
+api_router.include_router(specs_router)
