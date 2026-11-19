@@ -25,9 +25,9 @@ async def signed_in(email: str) -> AsyncGenerator[httpx.AsyncClient]:
         yield other
 
 
-async def _create_tree(client: httpx.AsyncClient) -> dict[str, Any]:
+async def create_tree(client: httpx.AsyncClient) -> dict[str, Any]:
     """BX-100 with studies 1001 and 1002; 1001 has a PopPK and an ER specification."""
-    project = (await client.post("/v1/projects", json={"code": "bx-100", "compound": "SPM"})).json()
+    project = (await client.post("/v1/projects", json={"code": "bx-100", "compound": "X7"})).json()
     study_a = (
         await client.post(f"/v1/projects/{project['id']}/studies", json={"number": "1001"})
     ).json()
@@ -76,10 +76,13 @@ async def test_create_project_study_and_spec(
     assert response.status_code == 201
     spec = response.json()
     assert spec["identifier"] == "SPEC-1001-PPK"
-    assert spec["versionLabel"] == "SPEC-1001-PPK-v1"
     assert spec["customName"] == "PopPK dose escalation"
-    assert spec["currentStatus"] == "draft"
-    assert [(v["label"], v["status"]) for v in spec["versions"]] == [("SPEC-1001-PPK-v1", "draft")]
+    # No version until its basics are filled in
+    assert spec["versionLabel"] == "SPEC-1001-PPK"
+    assert spec["currentVersion"] is None
+    assert spec["currentStatus"] is None
+    assert spec["versions"] == []
+    assert spec["newVersionBlocked"] is None
 
     # Counts and the dashboard list
     assert (await client.get(f"/v1/projects/{project['id']}")).json()["studyCount"] == 1
@@ -91,7 +94,7 @@ async def test_create_project_study_and_spec(
 async def test_duplicates_are_rejected(client: httpx.AsyncClient, make_user: UserFactory) -> None:
     await make_user("ann@example.com")
     await login(client, "ann@example.com")
-    tree = await _create_tree(client)
+    tree = await create_tree(client)
 
     response = await client.post("/v1/projects", json={"code": "BX-100"})
     assert response.status_code == 409
@@ -114,7 +117,7 @@ async def test_invalid_codes_are_rejected(
 ) -> None:
     await make_user("ann@example.com")
     await login(client, "ann@example.com")
-    for code in ["", "-SPM", "SPM 26", "x" * 41]:
+    for code in ["", "-BX", "BX 100", "x" * 41]:
         response = await client.post("/v1/projects", json={"code": code})
         assert response.status_code == 422, code
 
@@ -124,7 +127,7 @@ async def test_deleted_project_hides_everything(
 ) -> None:
     await make_user("ann@example.com")
     await login(client, "ann@example.com")
-    tree = await _create_tree(client)
+    tree = await create_tree(client)
 
     assert (await client.delete(f"/v1/projects/{tree['project']['id']}")).status_code == 204
     assert (await client.get(f"/v1/projects/{tree['project']['id']}")).status_code == 404
@@ -137,7 +140,7 @@ async def test_deleted_project_hides_everything(
 async def test_rename_spec(client: httpx.AsyncClient, make_user: UserFactory) -> None:
     await make_user("ann@example.com")
     await login(client, "ann@example.com")
-    tree = await _create_tree(client)
+    tree = await create_tree(client)
 
     response = await client.patch(
         f"/v1/specs/{tree['ppk']['id']}", json={"customName": "Final PopPK"}
@@ -154,7 +157,7 @@ async def test_outsiders_see_nothing(client: httpx.AsyncClient, make_user: UserF
     await make_user("ann@example.com")
     await make_user("ben@example.com")
     await login(client, "ann@example.com")
-    tree = await _create_tree(client)
+    tree = await create_tree(client)
 
     async with signed_in("ben@example.com") as ben:
         assert (await ben.get("/v1/projects")).json()["data"] == []
@@ -173,7 +176,7 @@ async def test_project_member_sees_everything(
     ann = await make_user("ann@example.com")
     ben = await make_user("ben@example.com")
     await login(client, "ann@example.com")
-    tree = await _create_tree(client)
+    tree = await create_tree(client)
     db.add(
         ProjectMember(
             project_id=uuid.UUID(tree["project"]["id"]),
@@ -205,7 +208,7 @@ async def test_study_member_sees_that_study_only(
     ann = await make_user("ann@example.com")
     ben = await make_user("ben@example.com")
     await login(client, "ann@example.com")
-    tree = await _create_tree(client)
+    tree = await create_tree(client)
     await studies_service.add_member(
         db, uuid.UUID(tree["study_a"]["id"]), ben.id, MemberRole.EDITOR, ann.id
     )
@@ -241,7 +244,7 @@ async def test_spec_member_sees_that_spec_only(
     ann = await make_user("ann@example.com")
     ben = await make_user("ben@example.com")
     await login(client, "ann@example.com")
-    tree = await _create_tree(client)
+    tree = await create_tree(client)
     await specs_service.add_member(
         db, uuid.UUID(tree["ppk"]["id"]), ben.id, MemberRole.REVIEWER, ann.id
     )

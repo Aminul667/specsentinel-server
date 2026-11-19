@@ -1,7 +1,20 @@
 import uuid
 from datetime import datetime
+from typing import Annotated
+
+from pydantic import Field
 
 from app.modules.projects.schemas import ProjectRef
+from app.modules.specs.content import (
+    CellText,
+    ColumnInputList,
+    OutputDataset,
+    RowId,
+    SourceDataset,
+    SourceList,
+    SpecColumn,
+    SpecRow,
+)
 from app.modules.studies.schemas import StudyRef
 from app.shared.enums import DatasetType, MemberRole, SpecVersionStatus
 from app.shared.schemas import ApiModel, OptionalTitle
@@ -22,6 +35,13 @@ class SpecVersionSummary(ApiModel):
     number: int
     label: str  # SPEC-1001-PPK-v2
     status: SpecVersionStatus
+    # From the version's basics (None only for versions saved before basics existed)
+    dataset_name: str | None
+    dataset_format: str | None
+    source_count: int
+    column_count: int  # specification table columns (the fixed "#" isn't counted)
+    row_count: int  # specification table rows (the variables)
+    created_by: str | None  # the creator's name; None if their account is gone
     created_at: datetime
     updated_at: datetime
 
@@ -29,11 +49,12 @@ class SpecVersionSummary(ApiModel):
 class SpecSummary(ApiModel):
     id: uuid.UUID
     identifier: str  # SPEC-1001-PPK
-    version_label: str  # SPEC-1001-PPK-v2 (the latest version)
+    # SPEC-1001-PPK-v2 for the latest version; just the identifier before the first one
+    version_label: str
     dataset_type: DatasetType
     custom_name: str | None
-    current_version: int
-    current_status: SpecVersionStatus
+    current_version: int | None  # None until the first version is created
+    current_status: SpecVersionStatus | None
     study: StudyRef
     project: ProjectRef
     my_role: MemberRole
@@ -45,3 +66,54 @@ class SpecSummary(ApiModel):
 class SpecRead(SpecSummary):
     profile: str
     versions: list[SpecVersionSummary]  # newest first
+    # Why a new version can't be started now (None: it can, given edit permission)
+    new_version_blocked: str | None
+
+
+class SpecVersionCreate(OutputDataset):
+    """Step 1: start a new version from its output dataset."""
+
+
+class OutputUpdate(ApiModel):
+    output: OutputDataset
+    # The revision the edit started from; a mismatch means someone else saved meanwhile
+    revision: int
+
+
+class SourcesUpdate(ApiModel):
+    sources: SourceList
+    revision: int  # as in OutputUpdate
+
+
+class ColumnsUpdate(ApiModel):
+    """The whole column list in order: adding, editing, moving and deleting all send it."""
+
+    columns: ColumnInputList
+    revision: int  # as in OutputUpdate
+
+
+class RowCreate(ApiModel):
+    """Insert a row at `position` (0 = first; omitted = at the end), optionally a copy."""
+
+    position: Annotated[int, Field(ge=0)] | None = None
+    copy_from: RowId | None = None  # duplicate this row's values
+
+
+class RowValuesUpdate(ApiModel):
+    """Cells to set, by column id; "" empties one. Cells not listed are kept."""
+
+    values: dict[str, CellText]
+
+
+class RowMove(ApiModel):
+    position: Annotated[int, Field(ge=0)]  # where the row ends up (0 = first)
+
+
+class SpecVersionRead(SpecVersionSummary):
+    revision: int
+    output: OutputDataset | None  # None only for versions saved before content existed
+    sources: list[SourceDataset]  # empty until step 2 is saved
+    columns: list[SpecColumn]  # step 3; the fixed row-number column "#" isn't listed
+    rows: list[SpecRow]  # step 3: the variables, in order
+    spec: SpecSummary
+    permissions: list[str]  # what you can do with this version (edit only while a draft)

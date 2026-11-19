@@ -1,6 +1,7 @@
 """Specifications: one analysis dataset specification for one study, with numbered
-versions. The content of each version is a validated JSON document (designed in
-docs/design/specifications.md, Part B); until then new versions start empty."""
+versions. A specification starts with no versions; each version is created from its
+basics (dataset name, format, sort keys, sources) and holds a JSON document validated by
+app/modules/specs/content.py."""
 
 import uuid
 from typing import Any
@@ -41,11 +42,10 @@ class Spec(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     dataset_type: Mapped[DatasetType] = mapped_column(str_enum(DatasetType, length=8))
     custom_name: Mapped[str | None] = mapped_column(String(200))
     profile: Mapped[str] = mapped_column(String(32), default="nonmem")
-    # Denormalised from the latest version, so lists don't need to join versions
-    current_version: Mapped[int] = mapped_column(Integer, default=1)
-    current_status: Mapped[SpecVersionStatus] = mapped_column(
-        str_enum(SpecVersionStatus), default=SpecVersionStatus.DRAFT
-    )
+    # Denormalised from the latest version, so lists don't need to join versions.
+    # Both None until the first version is created.
+    current_version: Mapped[int | None] = mapped_column(Integer)
+    current_status: Mapped[SpecVersionStatus | None] = mapped_column(str_enum(SpecVersionStatus))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL")
     )

@@ -22,7 +22,7 @@ Workspace (personal now; organizations later)
 | **Project** | A development program, identified by a short **code** (e.g. `BX-100`), with optional title, compound, indication and description. |
 | **Study** | A clinical study inside a project, identified by its **study number** (e.g. `1001`), with optional title, phase and description. Study details are entered once and reused by its specifications. |
 | **Specification** | One analysis dataset specification for **one study** (never pooled). A study can have several, one per **dataset type**: `PPK` (PopPK), `PKPD` (PK/PD), `ER` (exposure-response), `OTH` (other). |
-| **Version** | A numbered state of a specification (v1, v2...). A new specification starts as **v1 draft** with empty content. |
+| **Version** | A numbered state of a specification (v1, v2...). A new specification has **no version** until step 1 of its wizard is saved (B0), which creates the **v1 draft**. |
 
 Copying: later, a specification can be **copied from any study of any project**; the copy becomes a new **draft** in the target study (Part B, since it copies content).
 
@@ -96,7 +96,7 @@ erDiagram
     uuid spec_id FK
     int number "unique per spec"
     string status "draft, in_review, approved, changes_requested"
-    jsonb content "empty until Part B"
+    jsonb content "one section per wizard step (B0); validated by specs/content.py"
     int revision "conflict detection when saving"
     int schema_version
   }
@@ -123,10 +123,19 @@ erDiagram
 | `GET /v1/studies/{id}` | Can see it | Study details, its project, your role |
 | `PATCH` / `DELETE /v1/studies/{id}` | edit / delete | Change or delete a study |
 | `GET /v1/studies/{id}/specs` | Can see it | Specifications you can see in the study |
-| `POST /v1/studies/{id}/specs` | edit (study) | Create a specification (dataset type, custom name): creates v1 draft |
+| `POST /v1/studies/{id}/specs` | edit (study) | Create a specification (dataset type, custom name); no version yet |
 | `GET /v1/specs/recent` | Signed in | Recently updated specifications you can see (dashboard) |
 | `GET /v1/specs/{id}` | Can see it | Specification, its versions, study and project, your role |
 | `PATCH` / `DELETE /v1/specs/{id}` | edit / delete | Rename (custom name) or delete |
+| `POST /v1/specs/{id}/versions` | edit | Step 1: start the next version (v1 first) as a draft from its output dataset (B0) |
+| `GET /v1/specs/{id}/versions/{n}` | Can see it | One version with its content (output, sources) |
+| `PUT /v1/specs/{id}/versions/{n}/output` | edit, draft only | Step 1 again: replace the output dataset; send the loaded `revision` (409 if someone saved since) |
+| `PUT /v1/specs/{id}/versions/{n}/sources` | edit, draft only | Step 2: replace the source datasets (at least one); same revision check |
+| `PUT /v1/specs/{id}/versions/{n}/columns` | edit, draft only | Step 3: replace the specification table columns, in order (new ones get an id); same revision check; deleting a column deletes its values |
+| `POST /v1/specs/{id}/versions/{n}/rows` | edit, draft only | Add a row (variable): empty or a copy (`copyFrom`), at `position` or the end |
+| `PATCH /v1/specs/{id}/versions/{n}/rows/{rowId}` | edit, draft only | Set some cells by column id (`""` empties one); others kept |
+| `POST /v1/specs/{id}/versions/{n}/rows/{rowId}/move` | edit, draft only | Move a row to `position` |
+| `DELETE /v1/specs/{id}/versions/{n}/rows/{rowId}` | edit, draft only | Delete a row; returns the version |
 
 ## A6. Screens (this part)
 
@@ -136,13 +145,49 @@ erDiagram
 | `/projects` | Projects list, search, "New project" |
 | `/projects/[id]` | Project details and its studies, "Add study" |
 | `/studies/[id]` | Study details and its specifications, "New specification" |
-| `/specs/[id]` | Identifier, custom name, status, versions; "Editor coming next" |
+| `/specs/[id]` | Identifier, custom name, status and a **versions table** (no editor); "Create specification" before v1 |
+| `/specs/[id]/versions/new` | Wizard step 1 (output dataset); saving creates the next version as a draft |
+| `/specs/[id]/versions/[n]` | A version's content, read-only; "Continue setup" until step 2 is saved, then "Edit" while a draft |
+| `/specs/[id]/versions/[n]/edit?step=output|sources|table` | The wizard on an existing draft, one step per page |
 
-Every page shows breadcrumbs (Projects / BX-100 / 1001 / SPEC-1001-PPK). Create and edit forms open in a modal dialog.
+Every page shows breadcrumbs (Projects / BX-100 / 1001 / SPEC-1001-PPK). Create and edit forms for projects, studies and specification names open in a modal dialog; the specification wizard is full pages.
 
-# Part B: specification content (to be discussed)
+# Part B: specification content
 
-Kept from the first proposal as a starting point for the next discussion; not agreed yet.
+## B0. Setup wizard: output dataset and sources (agreed and built)
+
+A specification is created (study page, dataset type) without a version. On its page the user clicks **Create specification**, which opens a step-by-step wizard (full pages, a stepper at the top):
+
+1. **Output dataset**: "Save and continue" creates the **v1 draft**.
+2. **Source datasets**: at least one; "Save and continue".
+3. **Specification table**: its **columns**, then the **variables** as its rows (both built).
+   - A fixed first column, **#** (row numbers): can't be edited, moved or deleted, stays in view when scrolling; not stored with the other columns. A new table has only this column.
+   - "Add column" opens a modal: **column name** (unique, not "#", max 60) and **Mandatory / Optional** (mandatory: every variable needs a value there).
+   - "Start with common columns" adds Variable*, Label*, Type*, Units, Source, Derivation*, Comments (* mandatory); all editable and deletable like any column.
+   - Each column header has a menu: Edit, Move left / right, Lock / Unlock, Delete (confirmed). Every change saves at once; a live preview shows the table taking shape.
+   - **Lock** freezes the column and every column to its left, like freezing panes in a spreadsheet: they stay in view on the left (after #) while the rest scroll with the bar below, so the locked columns are always the first ones. Locked columns can be renamed and switched mandatory/optional, but not moved or deleted, and nothing moves past them; new columns go at the end. **Unlock** frees the column and the locked ones to its right. The API enforces it: locked columns keep their position. A tiny lock icon sits at the top of a locked column's header.
+   - Columns have a stable id, so values stored per column later survive renames and moves. They belong to this version; reusable column sets ("templates") may come later.
+   - **Rows** are the variables. "Add row" adds an empty row at the end and starts typing in its first cell. Cells are edited in place, like a spreadsheet: click (or Enter, or just type) to edit; Enter saves and moves down (Shift+Enter: new line), Tab moves right, Esc cancels, arrows move, Delete empties. Every cell is plain text (Variable included) and saves when you leave it; long text gets a larger editor over the cell.
+   - Each row's menu (in the # cell): insert above / below, duplicate, move up / down, delete (confirmed). Empty mandatory cells are tinted, with a count above the table; they don't block saving.
+   - Saving: cells and rows save individually, without the revision check, so people editing different rows don't block each other (same cell: last save wins). The client sends one request at a time, in order; the server locks the version row while writing.
+   - "Finish" needs at least one column and one row.
+   - Later: paste a block of cells from Excel; on phones, a row opens as a form.
+
+Each step is saved as you go, so a half-finished setup is kept; the version page shows "Setup isn't finished" with **Continue setup** (to the first unfinished step) until sources and columns exist. Finished steps can be revisited from the stepper.
+
+| Field | Rules |
+| --- | --- |
+| Dataset name | Required. The output file name without extension: letters, digits, `.`, `-`, `_` (max 64) |
+| Label | Optional (max 200) |
+| Format | Required, default CSV. Suggestions CSV, XPT, SAS7BDAT, TXT; any other text allowed (max 40) |
+| Sort keys | Optional ordered list of variable names (stored upper case, no duplicates, max 20). Checked against the variables once those exist |
+| Source datasets | Required list, 1 to 50, of name (unique; SDTM domains and ADaM datasets suggested, e.g. PC, ADPC; any name allowed), model (SDTM or ADaM suggested and filled in when a suggested name is picked; free text allowed, e.g. "Raw") and description. Names only: source data is never uploaded |
+
+- Stored in `spec_versions.content` as `{"output": {...}, "sources": [...], "columns": [...], "rows": [...]}`, one section per step (`schema_version` 3; 2 had one `basics` object, 1 a domain instead of a model per source). The variables (rows) will be the next section.
+- Each step stays editable while the version is a draft (or has changes requested), with revision checks against overwriting someone else's save.
+- A new version can start only once the latest one is approved; the API says why when it can't (`newVersionBlocked`).
+
+The sections below are from the first proposal, kept as a starting point for the next discussion; not agreed yet.
 
 ## B1. Version lifecycle
 

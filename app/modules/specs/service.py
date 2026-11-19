@@ -1,6 +1,8 @@
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,19 +11,45 @@ from app.modules import access
 from app.modules.auth.permissions import Permission, member_permissions
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import ProjectRef
+from app.modules.specs.content import (
+    CONTENT_SCHEMA_VERSION,
+    MAX_ROWS,
+    OutputDataset,
+    SpecColumn,
+    SpecContent,
+    SpecRow,
+    read_content,
+)
 from app.modules.specs.models import Spec, SpecMember, SpecVersion, spec_identifier, version_label
 from app.modules.specs.schemas import (
+    ColumnsUpdate,
+    OutputUpdate,
+    RowCreate,
+    RowMove,
+    RowValuesUpdate,
+    SourcesUpdate,
     SpecCreate,
     SpecRead,
     SpecSummary,
     SpecUpdate,
+    SpecVersionRead,
     SpecVersionSummary,
 )
 from app.modules.studies.models import Study
 from app.modules.studies.schemas import StudyRef
+from app.modules.users.models import User
 from app.shared.enums import MemberRole, SpecVersionStatus
 
 DATASET_TYPE_NAMES = {"PPK": "PopPK", "PKPD": "PK/PD", "ER": "exposure-response", "OTH": "other"}
+
+# Versions whose basics (and later content) can still be changed
+EDITABLE_STATUSES = {SpecVersionStatus.DRAFT, SpecVersionStatus.CHANGES_REQUESTED}
+STATUS_PHRASES = {
+    SpecVersionStatus.DRAFT: "still a draft",
+    SpecVersionStatus.IN_REVIEW: "in review",
+    SpecVersionStatus.CHANGES_REQUESTED: "waiting for the requested changes",
+    SpecVersionStatus.APPROVED: "approved",
+}
 
 
 def _role(spec_access: access.Access) -> MemberRole:
@@ -38,7 +66,9 @@ def _summary_fields(
     return {
         "id": spec.id,
         "identifier": identifier,
-        "version_label": version_label(identifier, spec.current_version),
+        "version_label": (
+            version_label(identifier, spec.current_version) if spec.current_version else identifier
+        ),
         "dataset_type": spec.dataset_type,
         "custom_name": spec.custom_name,
         "current_version": spec.current_version,
@@ -56,13 +86,45 @@ def to_summary(spec: Spec, study: Study, project: Project, role: MemberRole) -> 
     return SpecSummary.model_validate(_summary_fields(spec, study, project, role))
 
 
+def _version_fields(
+    version: SpecVersion, identifier: str, creator: str | None
+) -> dict[str, object]:
+    content = read_content(version.content)
+    output = content.output if content else None
+    return {
+        "number": version.number,
+        "label": version_label(identifier, version.number),
+        "status": version.status,
+        "dataset_name": output.dataset_name if output else None,
+        "dataset_format": output.dataset_format if output else None,
+        "source_count": len(content.sources) if content else 0,
+        "column_count": len(content.columns) if content else 0,
+        "row_count": len(content.rows) if content else 0,
+        "created_by": creator,
+        "created_at": version.created_at,
+        "updated_at": version.updated_at,
+    }
+
+
+def _new_version_blocked(spec: Spec, identifier: str) -> str | None:
+    """Why a new version can't start: the latest must be approved first (None if it can)."""
+    if spec.current_version is None or spec.current_status is None:
+        return None
+    if spec.current_status == SpecVersionStatus.APPROVED:
+        return None
+    label = version_label(identifier, spec.current_version)
+    phrase = STATUS_PHRASES[spec.current_status]
+    return f"{label} is {phrase}. A new version can start once it's approved."
+
+
 async def _to_read(
     db: AsyncSession, spec: Spec, study: Study, project: Project, role: MemberRole
 ) -> SpecRead:
     identifier = spec_identifier(study.number, spec.dataset_type)
-    versions = (
-        await db.scalars(
-            select(SpecVersion)
+    rows = (
+        await db.execute(
+            select(SpecVersion, User.name)
+            .outerjoin(User, User.id == SpecVersion.created_by_id)
             .where(SpecVersion.spec_id == spec.id)
             .order_by(SpecVersion.number.desc())
         )
@@ -72,15 +134,10 @@ async def _to_read(
             **_summary_fields(spec, study, project, role),
             "profile": spec.profile,
             "versions": [
-                SpecVersionSummary(
-                    number=version.number,
-                    label=version_label(identifier, version.number),
-                    status=version.status,
-                    created_at=version.created_at,
-                    updated_at=version.updated_at,
-                )
-                for version in versions
+                SpecVersionSummary.model_validate(_version_fields(version, identifier, creator))
+                for version, creator in rows
             ],
+            "new_version_blocked": _new_version_blocked(spec, identifier),
         }
     )
 
@@ -88,6 +145,7 @@ async def _to_read(
 async def create_spec(
     db: AsyncSession, user_id: uuid.UUID, study_id: uuid.UUID, data: SpecCreate
 ) -> SpecRead:
+    """Create the specification only; its first version comes from `create_version`."""
     study, project, study_access = await access.get_study(db, user_id, study_id)
     study_access.require(Permission.EDIT, "create specifications in this study")
 
@@ -106,23 +164,9 @@ async def create_spec(
         study_id=study.id,
         dataset_type=data.dataset_type,
         custom_name=data.custom_name,
-        current_version=1,
-        current_status=SpecVersionStatus.DRAFT,
         created_by_id=user_id,
     )
     db.add(spec)
-    await db.flush()
-    # Content stays empty until the content format is designed (docs/design, Part B)
-    db.add(
-        SpecVersion(
-            spec_id=spec.id,
-            number=1,
-            status=SpecVersionStatus.DRAFT,
-            content={},
-            created_by_id=user_id,
-            updated_by_id=user_id,
-        )
-    )
     now = datetime.now(UTC)
     study.updated_at = now
     project.updated_at = now
@@ -210,3 +254,272 @@ async def add_member(
     The caller commits.
     """
     db.add(SpecMember(spec_id=spec_id, user_id=user_id, role=role, added_by_id=added_by_id))
+
+
+# --- Versions ------------------------------------------------------------------------
+
+
+async def _version_read(
+    db: AsyncSession,
+    version: SpecVersion,
+    spec: Spec,
+    study: Study,
+    project: Project,
+    role: MemberRole,
+) -> SpecVersionRead:
+    identifier = spec_identifier(study.number, spec.dataset_type)
+    creator = (
+        await db.scalar(select(User.name).where(User.id == version.created_by_id))
+        if version.created_by_id
+        else None
+    )
+    content = read_content(version.content)
+    permissions = member_permissions(role)
+    if version.status not in EDITABLE_STATUSES:
+        permissions = [p for p in permissions if p != Permission.EDIT]
+    return SpecVersionRead.model_validate(
+        {
+            **_version_fields(version, identifier, creator),
+            "revision": version.revision,
+            "output": content.output if content else None,
+            "sources": content.sources if content else [],
+            "columns": content.columns if content else [],
+            "rows": content.rows if content else [],
+            "spec": to_summary(spec, study, project, role),
+            "permissions": permissions,
+        }
+    )
+
+
+async def create_version(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, output: OutputDataset
+) -> SpecVersionRead:
+    """Start the next version (v1 first) as a draft from its output dataset (step 1)."""
+    spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
+    spec_access.require(Permission.EDIT, "create versions of this specification")
+    identifier = spec_identifier(study.number, spec.dataset_type)
+    if blocked := _new_version_blocked(spec, identifier):
+        raise AppError(409, blocked)
+
+    number = (spec.current_version or 0) + 1
+    version = SpecVersion(
+        spec_id=spec.id,
+        number=number,
+        status=SpecVersionStatus.DRAFT,
+        content=SpecContent(output=output, sources=[], columns=[], rows=[]).model_dump(mode="json"),
+        schema_version=CONTENT_SCHEMA_VERSION,
+        created_by_id=user_id,
+        updated_by_id=user_id,
+    )
+    db.add(version)
+    spec.current_version = number
+    spec.current_status = SpecVersionStatus.DRAFT
+    now = datetime.now(UTC)
+    study.updated_at = now
+    project.updated_at = now
+    await db.commit()
+    await db.refresh(version)
+    await db.refresh(spec)
+    return await _version_read(db, version, spec, study, project, _role(spec_access))
+
+
+async def _load_version(
+    db: AsyncSession, spec_id: uuid.UUID, number: int, *, for_update: bool = False
+) -> SpecVersion:
+    query = select(SpecVersion).where(SpecVersion.spec_id == spec_id, SpecVersion.number == number)
+    if for_update:
+        # Saves change the JSON content as a whole: one at a time per version
+        query = query.with_for_update()
+    version = await db.scalar(query)
+    if version is None:
+        raise AppError(404, "Version not found.")
+    return version
+
+
+async def read_version(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int
+) -> SpecVersionRead:
+    spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
+    version = await _load_version(db, spec.id, number)
+    return await _version_read(db, version, spec, study, project, _role(spec_access))
+
+
+async def _save_section(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    spec_id: uuid.UUID,
+    number: int,
+    revision: int | None,
+    change: Callable[[SpecContent], None],
+) -> SpecVersionRead:
+    """Change part of a draft version's content, validated as a whole before it's saved.
+
+    With a `revision`, refused if someone saved the version since (sections edited as a
+    whole: output, sources, columns). Row and cell changes pass None: they touch only
+    their row, so people editing different rows don't block each other.
+    """
+    spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
+    spec_access.require(Permission.EDIT, "edit this specification")
+    version = await _load_version(db, spec.id, number, for_update=True)
+    label = version_label(spec_identifier(study.number, spec.dataset_type), number)
+    if version.status not in EDITABLE_STATUSES:
+        raise AppError(409, f"{label} is {STATUS_PHRASES[version.status]} and can't change.")
+    if revision is not None and version.revision != revision:
+        raise AppError(
+            409, f"Someone else saved {label} after you opened it. Reload to see their changes."
+        )
+    content = read_content(version.content)
+    if content is None:
+        raise AppError(409, f"{label} has no output dataset yet.")
+
+    change(content)
+    try:
+        # Rules across sections (e.g. row values only for existing columns) are checked here
+        content = SpecContent.model_validate(content.model_dump(mode="json"))
+    except ValidationError as error:
+        raise AppError(422, str(error.errors()[0]["msg"]).removeprefix("Value error, ")) from error
+    version.content = content.model_dump(mode="json")
+    version.schema_version = CONTENT_SCHEMA_VERSION
+    version.revision += 1
+    version.updated_by_id = user_id
+    spec.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(version)
+    await db.refresh(spec)
+    return await _version_read(db, version, spec, study, project, _role(spec_access))
+
+
+async def update_output(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: OutputUpdate
+) -> SpecVersionRead:
+    """Step 1 again: replace a draft's output dataset."""
+
+    def change(content: SpecContent) -> None:
+        content.output = data.output
+
+    return await _save_section(db, user_id, spec_id, number, data.revision, change)
+
+
+async def update_sources(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: SourcesUpdate
+) -> SpecVersionRead:
+    """Step 2: replace a draft's source datasets (at least one)."""
+
+    def change(content: SpecContent) -> None:
+        content.sources = data.sources
+
+    return await _save_section(db, user_id, spec_id, number, data.revision, change)
+
+
+async def update_columns(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: ColumnsUpdate
+) -> SpecVersionRead:
+    """Step 3: replace a draft's specification table columns (new ones get an id).
+
+    Columns that were locked and still are must keep their place (locked columns are
+    always the first ones), and can't be deleted while locked.
+    """
+
+    def change(content: SpecContent) -> None:
+        new_positions = {column.id: index for index, column in enumerate(data.columns) if column.id}
+        locked_now = {column.id for column in data.columns if column.id and column.locked}
+        old = content.columns
+        for index, column in enumerate(old):
+            if not column.locked:
+                continue
+            if column.id not in new_positions:
+                raise AppError(422, f"Unlock the column {column.name} before deleting it.")
+            if column.id in locked_now and new_positions[column.id] != index:
+                raise AppError(422, f"The column {column.name} is locked in its place.")
+        content.columns = [
+            SpecColumn(
+                id=column.id or uuid.uuid4().hex[:12],
+                name=column.name,
+                required=column.required,
+                locked=column.locked,
+            )
+            for column in data.columns
+        ]
+        # A deleted column takes its values with it
+        kept = {column.id for column in content.columns}
+        for row in content.rows:
+            row.values = {key: value for key, value in row.values.items() if key in kept}
+
+    return await _save_section(db, user_id, spec_id, number, data.revision, change)
+
+
+# --- Rows (variables) ----------------------------------------------------------------------
+
+
+def _row_index(content: SpecContent, row_id: str) -> int:
+    for index, row in enumerate(content.rows):
+        if row.id == row_id:
+            return index
+    raise AppError(404, "Row not found. Someone may have deleted it; reload to see.")
+
+
+async def add_row(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: RowCreate
+) -> SpecVersionRead:
+    """Insert a row (at `position`, or at the end), empty or as a copy of another row."""
+
+    def change(content: SpecContent) -> None:
+        if not content.columns:
+            raise AppError(409, "Add the specification table's columns before its rows.")
+        if len(content.rows) >= MAX_ROWS:
+            raise AppError(422, f"A specification table can have up to {MAX_ROWS} rows.")
+        values: dict[str, str] = {}
+        if data.copy_from:
+            values = dict(content.rows[_row_index(content, data.copy_from)].values)
+        position = len(content.rows) if data.position is None else data.position
+        row = SpecRow(id=uuid.uuid4().hex[:12], values=values)
+        content.rows.insert(min(position, len(content.rows)), row)
+
+    return await _save_section(db, user_id, spec_id, number, None, change)
+
+
+async def update_row(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    spec_id: uuid.UUID,
+    number: int,
+    row_id: str,
+    data: RowValuesUpdate,
+) -> SpecVersionRead:
+    """Set some cells of a row (by column id); "" empties a cell. Other cells are kept."""
+
+    def change(content: SpecContent) -> None:
+        row = content.rows[_row_index(content, row_id)]
+        values = dict(row.values)
+        for column_id, value in data.values.items():
+            if value == "":
+                values.pop(column_id, None)
+            else:
+                values[column_id] = value
+        row.values = values
+
+    return await _save_section(db, user_id, spec_id, number, None, change)
+
+
+async def move_row(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    spec_id: uuid.UUID,
+    number: int,
+    row_id: str,
+    data: RowMove,
+) -> SpecVersionRead:
+    def change(content: SpecContent) -> None:
+        row = content.rows.pop(_row_index(content, row_id))
+        content.rows.insert(min(data.position, len(content.rows)), row)
+
+    return await _save_section(db, user_id, spec_id, number, None, change)
+
+
+async def delete_row(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, row_id: str
+) -> SpecVersionRead:
+    def change(content: SpecContent) -> None:
+        content.rows.pop(_row_index(content, row_id))
+
+    return await _save_section(db, user_id, spec_id, number, None, change)
