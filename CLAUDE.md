@@ -70,6 +70,9 @@ Run `uv run poe check` before considering work done. **After adding, moving or r
 
 ## Conventions
 
+- **Remove what a change makes unnecessary.** When an approach or feature changes, delete the code it no longer needs in the same change: unused components, helpers, constants, schemas, API fields and endpoints, tests, docs, and dummy or placeholder code. Search for the old names before finishing; stored data that loses a field gets a migration. Leftovers are a bug, not a cleanup for later.
+- **No duplicate code: make it reusable.** When markup, styling (long class strings), logic or structure would appear a second time, extract a reusable component, hook or helper and use it everywhere (client: `src/components/shared/` when used across features, the feature's `components/` within one; server: a shared function or module). Look for an existing one before writing new code.
+
 - JSON is camelCase, Python is snake_case: every schema extends `ApiModel` ([app/shared/schemas.py](app/shared/schemas.py)).
 - Separate input and output schemas (`XCreate`, `XUpdate`, `XRead`).
 - **Give every route a docstring whose first sentence says what it does.** It's shown on `/docs`, in the generated frontend code and in the client's API_COVERAGE.md.

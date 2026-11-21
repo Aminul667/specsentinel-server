@@ -19,6 +19,7 @@ from app.modules.specs.schemas import (
     SpecUpdate,
     SpecVersionCreate,
     SpecVersionRead,
+    TextsUpdate,
 )
 from app.shared.schemas import ERROR_RESPONSES
 
@@ -182,3 +183,15 @@ async def delete_row(
 ) -> SpecVersionRead:
     """Delete a row and its values. Returns the version as it is now."""
     return await service.delete_row(db, user.id, spec_id, number, row_id)
+
+
+@router.put("/specs/{spec_id}/versions/{number}/texts", response_model=SpecVersionRead)
+async def update_texts(
+    spec_id: uuid.UUID,
+    number: Annotated[int, Path(ge=1)],
+    data: TextsUpdate,
+    user: CurrentUserModelDep,
+    db: DbSession,
+) -> SpecVersionRead:
+    """Set the rich text shown before and/or after the specification table ("" removes it)."""
+    return await service.update_texts(db, user.id, spec_id, number, data)

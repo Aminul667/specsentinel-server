@@ -109,11 +109,21 @@ class RowMove(ApiModel):
     position: Annotated[int, Field(ge=0)]  # where the row ends up (0 = first)
 
 
+class TextsUpdate(ApiModel):
+    """The rich text before / after the table: only the ones sent change; "" removes one."""
+
+    text_before: CellText | None = None
+    text_after: CellText | None = None
+
+
 class SpecVersionRead(SpecVersionSummary):
     revision: int
     output: OutputDataset | None  # None only for versions saved before content existed
     sources: list[SourceDataset]  # empty until step 2 is saved
     columns: list[SpecColumn]  # step 3; the fixed row-number column "#" isn't listed
     rows: list[SpecRow]  # step 3: the variables, in order
+    # Rich text (JSON) shown before and after the table; "" when not written
+    text_before: str
+    text_after: str
     spec: SpecSummary
     permissions: list[str]  # what you can do with this version (edit only while a draft)

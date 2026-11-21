@@ -4,7 +4,8 @@ Validated here on every write, so the database only ever holds content in this s
 `CONTENT_SCHEMA_VERSION` goes up when the shape changes in a way old documents need
 migrating for. The document has one section per step of the specification wizard:
 
-    {"output": {...}, "sources": [...], "columns": [...], "rows": [...]}
+    {"output": {...}, "sources": [...], "columns": [...], "rows": [...],
+     "text_before": "...", "text_after": "..."}
 
 A version is created from its output (step 1), so `output` is always there; `sources`
 starts empty and needs at least one entry once step 2 is saved. `columns` (step 3) are
@@ -17,6 +18,7 @@ they stay in view while the rest scroll), so the locked columns are always the f
 they can still be renamed, but not moved or deleted.
 """
 
+from enum import StrEnum
 from typing import Annotated, Any, Protocol
 
 from pydantic import (
@@ -28,6 +30,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.modules.specs.rich_text import normalize_rich_text
 from app.shared.schemas import ApiModel, OptionalLongText, OptionalShortText, OptionalTitle
 
 # 2: a source dataset has a data model (SDTM, ADaM...) instead of a domain
@@ -36,7 +39,8 @@ CONTENT_SCHEMA_VERSION = 3
 MAX_SOURCES = 50
 MAX_COLUMNS = 50
 MAX_ROWS = 500
-MAX_CELL_LENGTH = 5000
+# Rich-text cells are stored as JSON, which needs more room than the text it holds
+MAX_CELL_LENGTH = 20000
 # The fixed first column of the specification table (row numbers): not stored in `columns`
 ROW_NUMBER_COLUMN = "#"
 
@@ -136,16 +140,56 @@ SourceList = Annotated[
 ColumnName = Annotated[str, BeforeValidator(_strip), StringConstraints(min_length=1, max_length=60)]
 
 
+class ColumnType(StrEnum):
+    """What a column holds. New columns are text."""
+
+    TEXT = "text"
+    # One value from the column's own fixed list (`options`), e.g. Draft / To check / Done
+    STATUS = "status"
+    # Formatted text: a Tiptap document as JSON (see rich_text.py)
+    RICH_TEXT = "rich_text"
+
+
+MIN_COLUMN_WIDTH = 80
+MAX_COLUMN_WIDTH = 800
+ColumnWidth = Annotated[int, Field(ge=MIN_COLUMN_WIDTH, le=MAX_COLUMN_WIDTH)]
+
+MAX_STATUS_OPTIONS = 30
+StatusOption = Annotated[
+    str, BeforeValidator(_strip), StringConstraints(min_length=1, max_length=40)
+]
+StatusOptions = Annotated[list[StatusOption], Field(max_length=MAX_STATUS_OPTIONS)]
+
+
+def _check_type(column_type: ColumnType, options: list[str]) -> None:
+    """A status column lists its values (at least one, no repeats); other types have none."""
+    if column_type == ColumnType.STATUS:
+        if not options:
+            raise ValueError("A status column needs at least one value.")
+        _unique(options, "Status value")
+    elif options:
+        raise ValueError("Only status columns have a list of values.")
+
+
 class SpecColumn(ContentModel):
     """A column of the specification table (step 3), e.g. Label, Units, Derivation."""
 
     # Stable key: variable rows will store their values under it, so renaming is safe
     id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,32}$")]
     name: ColumnName
-    # Mandatory: every variable must have a value in this column
-    required: bool
+    type: ColumnType = ColumnType.TEXT
+    # The values a status column allows, in order (empty for other types)
+    options: Annotated[StatusOptions, Field(default_factory=list)]
     # Locked (frozen): its position is fixed, and every column to its left is locked too
     locked: bool = False
+    # Width in pixels set by dragging its edge in the editor; None: automatic.
+    # The document view and exports use the widths as proportions.
+    width: ColumnWidth | None = None
+
+    @model_validator(mode="after")
+    def _type_matches_options(self) -> "SpecColumn":
+        _check_type(self.type, self.options)
+        return self
 
 
 class _Column(Protocol):
@@ -178,8 +222,15 @@ class ColumnInput(ApiModel):
 
     id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,32}$")] | None = None
     name: ColumnName
-    required: bool
+    type: ColumnType = ColumnType.TEXT
+    options: Annotated[StatusOptions, Field(default_factory=list)]
     locked: bool = False
+    width: ColumnWidth | None = None
+
+    @model_validator(mode="after")
+    def _type_matches_options(self) -> "ColumnInput":
+        _check_type(self.type, self.options)
+        return self
 
 
 # Step 3 as saved: the whole list, in order (add, edit, move and delete all send it)
@@ -220,6 +271,9 @@ class SpecContent(ContentModel):
     ]
     # The variables, in order; empty until the first row is added
     rows: Annotated[list[SpecRow], Field(default_factory=list, max_length=MAX_ROWS)]
+    # Optional rich text shown before and after the table (e.g. an introduction, notes)
+    text_before: CellText = ""
+    text_after: CellText = ""
 
     @model_validator(mode="after")
     def _rows_match_columns(self) -> "SpecContent":
@@ -231,6 +285,13 @@ class SpecContent(ContentModel):
             row_ids.add(row.id)
             if not set(row.values) <= column_ids:
                 raise ValueError("A row has a value for a column that doesn't exist.")
+        normalize_rich_text(self.text_before)  # each raises if it isn't allowed rich text
+        normalize_rich_text(self.text_after)
+        rich_columns = {column.id for column in self.columns if column.type == ColumnType.RICH_TEXT}
+        for row in self.rows:
+            for column_id, value in row.values.items():
+                if column_id in rich_columns:
+                    normalize_rich_text(value)  # raises if it isn't allowed rich text
         return self
 
 

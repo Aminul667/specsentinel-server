@@ -14,6 +14,7 @@ from app.modules.projects.schemas import ProjectRef
 from app.modules.specs.content import (
     CONTENT_SCHEMA_VERSION,
     MAX_ROWS,
+    ColumnType,
     OutputDataset,
     SpecColumn,
     SpecContent,
@@ -21,6 +22,7 @@ from app.modules.specs.content import (
     read_content,
 )
 from app.modules.specs.models import Spec, SpecMember, SpecVersion, spec_identifier, version_label
+from app.modules.specs.rich_text import normalize_rich_text, plain_to_rich, rich_to_plain
 from app.modules.specs.schemas import (
     ColumnsUpdate,
     OutputUpdate,
@@ -34,6 +36,7 @@ from app.modules.specs.schemas import (
     SpecUpdate,
     SpecVersionRead,
     SpecVersionSummary,
+    TextsUpdate,
 )
 from app.modules.studies.models import Study
 from app.modules.studies.schemas import StudyRef
@@ -285,6 +288,8 @@ async def _version_read(
             "sources": content.sources if content else [],
             "columns": content.columns if content else [],
             "rows": content.rows if content else [],
+            "text_before": content.text_before if content else "",
+            "text_after": content.text_after if content else "",
             "spec": to_summary(spec, study, project, role),
             "permissions": permissions,
         }
@@ -424,6 +429,7 @@ async def update_columns(
         new_positions = {column.id: index for index, column in enumerate(data.columns) if column.id}
         locked_now = {column.id for column in data.columns if column.id and column.locked}
         old = content.columns
+        old_types = {column.id: column.type for column in old}
         for index, column in enumerate(old):
             if not column.locked:
                 continue
@@ -435,8 +441,10 @@ async def update_columns(
             SpecColumn(
                 id=column.id or uuid.uuid4().hex[:12],
                 name=column.name,
-                required=column.required,
+                type=column.type,
+                options=column.options,
                 locked=column.locked,
+                width=column.width,
             )
             for column in data.columns
         ]
@@ -444,8 +452,27 @@ async def update_columns(
         kept = {column.id for column in content.columns}
         for row in content.rows:
             row.values = {key: value for key, value in row.values.items() if key in kept}
+        # A changed type keeps the content: plain text becomes paragraphs, rich text its text
+        for column in content.columns:
+            before = old_types.get(column.id)
+            if before is None or before == column.type:
+                continue
+            for row in content.rows:
+                if column.id in row.values:
+                    row.values[column.id] = _convert(row.values[column.id], before, column.type)
+                    if not row.values[column.id]:
+                        del row.values[column.id]
 
     return await _save_section(db, user_id, spec_id, number, data.revision, change)
+
+
+def _convert(value: str, before: ColumnType, after: ColumnType) -> str:
+    """A cell's value when its column changes type (text and status are both plain text)."""
+    if after == ColumnType.RICH_TEXT:
+        return plain_to_rich(value)
+    if before == ColumnType.RICH_TEXT:
+        return rich_to_plain(value)
+    return value
 
 
 # --- Rows (variables) ----------------------------------------------------------------------
@@ -490,8 +517,14 @@ async def update_row(
 
     def change(content: SpecContent) -> None:
         row = content.rows[_row_index(content, row_id)]
+        rich = {column.id for column in content.columns if column.type == ColumnType.RICH_TEXT}
         values = dict(row.values)
         for column_id, value in data.values.items():
+            if column_id in rich:
+                try:
+                    value = normalize_rich_text(value)
+                except ValueError as error:
+                    raise AppError(422, str(error)) from error
             if value == "":
                 values.pop(column_id, None)
             else:
@@ -521,5 +554,26 @@ async def delete_row(
 ) -> SpecVersionRead:
     def change(content: SpecContent) -> None:
         content.rows.pop(_row_index(content, row_id))
+
+    return await _save_section(db, user_id, spec_id, number, None, change)
+
+
+async def update_texts(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    spec_id: uuid.UUID,
+    number: int,
+    data: TextsUpdate,
+) -> SpecVersionRead:
+    """Set the rich text before and/or after the table (like cells: no revision check)."""
+
+    def change(content: SpecContent) -> None:
+        try:
+            if data.text_before is not None:
+                content.text_before = normalize_rich_text(data.text_before)
+            if data.text_after is not None:
+                content.text_after = normalize_rich_text(data.text_after)
+        except ValueError as error:
+            raise AppError(422, str(error)) from error
 
     return await _save_section(db, user_id, spec_id, number, None, change)
