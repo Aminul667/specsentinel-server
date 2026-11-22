@@ -2,9 +2,12 @@
 
 from app.modules.access.service import (
     Access,
+    InnerAccess,
     get_project,
     get_spec,
     get_study,
+    inner_access_in_projects,
+    inner_access_in_studies,
     project_roles,
     spec_roles,
     study_roles,
@@ -15,9 +18,12 @@ from app.modules.access.service import (
 
 __all__ = [
     "Access",
+    "InnerAccess",
     "get_project",
     "get_spec",
     "get_study",
+    "inner_access_in_projects",
+    "inner_access_in_studies",
     "project_roles",
     "spec_roles",
     "study_roles",

@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 from app.modules.auth.router import router as auth_router
 from app.modules.projects.router import router as projects_router
+from app.modules.sharing.router import router as sharing_router
 from app.modules.specs.router import router as specs_router
 from app.modules.studies.router import router as studies_router
 from app.modules.users.router import router as users_router
@@ -20,3 +21,4 @@ api_router.include_router(workspaces_router)
 api_router.include_router(projects_router)
 api_router.include_router(studies_router)
 api_router.include_router(specs_router)
+api_router.include_router(sharing_router)

@@ -11,6 +11,8 @@ from app.modules.specs.schemas import (
     OutputUpdate,
     RowCreate,
     RowMove,
+    RowSaved,
+    RowsUpdate,
     RowValuesUpdate,
     SourcesUpdate,
     SpecCreate,
@@ -145,7 +147,7 @@ async def add_row(
     return await service.add_row(db, user.id, spec_id, number, data)
 
 
-@router.patch("/specs/{spec_id}/versions/{number}/rows/{row_id}", response_model=SpecVersionRead)
+@router.patch("/specs/{spec_id}/versions/{number}/rows/{row_id}", response_model=RowSaved)
 async def update_row(
     spec_id: uuid.UUID,
     number: Annotated[int, Path(ge=1)],
@@ -153,8 +155,8 @@ async def update_row(
     data: RowValuesUpdate,
     user: CurrentUserModelDep,
     db: DbSession,
-) -> SpecVersionRead:
-    """Set some cells of a row by column id ("" empties one); the other cells are kept."""
+) -> RowSaved:
+    """Set some cells of a row by column id ("" empties one); returns just that row."""
     return await service.update_row(db, user.id, spec_id, number, row_id, data)
 
 
@@ -195,3 +197,15 @@ async def update_texts(
 ) -> SpecVersionRead:
     """Set the rich text shown before and/or after the specification table ("" removes it)."""
     return await service.update_texts(db, user.id, spec_id, number, data)
+
+
+@router.patch("/specs/{spec_id}/versions/{number}/rows", response_model=SpecVersionRead)
+async def update_rows(
+    spec_id: uuid.UUID,
+    number: Annotated[int, Path(ge=1)],
+    data: RowsUpdate,
+    user: CurrentUserModelDep,
+    db: DbSession,
+) -> SpecVersionRead:
+    """Set cells in many rows and add rows at the end, in one save (e.g. pasting a block)."""
+    return await service.update_rows(db, user.id, spec_id, number, data)

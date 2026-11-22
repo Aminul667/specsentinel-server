@@ -5,6 +5,7 @@ from app.shared.enums import MemberRole
 from app.shared.schemas import (
     ApiModel,
     Identifier,
+    InnerAccessRead,
     OptionalLongText,
     OptionalName,
     OptionalTitle,
@@ -46,6 +47,8 @@ class ProjectRead(ApiModel):
     study_count: int
     # None: you can see the project only through access to something inside it
     my_role: MemberRole | None
+    # When my_role is None: your role on the studies/specifications inside, and which
+    inner_access: InnerAccessRead | None = None
     permissions: list[str]
     created_at: datetime
     updated_at: datetime

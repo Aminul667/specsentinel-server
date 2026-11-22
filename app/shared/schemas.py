@@ -9,6 +9,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints
 from pydantic.alias_generators import to_camel
 
+from app.shared.enums import MemberRole
+
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(
@@ -39,7 +41,15 @@ ERROR_CODES = {
     "invalid_credentials": "Wrong email or password",
     "email_not_verified": "Password is right but the email hasn't been verified yet",
     "account_blocked": "The account is blocked",
+    "invitation_other_email": "Signed in with a different email than the invitation is for",
 }
+
+
+class InnerAccessRead(ApiModel):
+    """No role on this project/study itself, but access to things inside it."""
+
+    role: MemberRole  # the highest role there
+    places: list[str]  # where, e.g. ["study 1001", "SPEC-1002-PPK"]
 
 
 class MessageResponse(ApiModel):

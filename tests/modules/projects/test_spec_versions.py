@@ -170,7 +170,7 @@ async def test_columns_are_saved_in_order_with_stable_ids(
     url = f"/v1/specs/{spec['id']}/versions/1/columns"
 
     columns = [{"name": " Label "}, {"name": "Units"}]
-    response = await client.put(url, json={"columns": columns, "revision": 0})
+    response = await client.put(url, json={"columns": columns, "columnsRevision": 0})
     assert response.status_code == 200
     version = response.json()
     assert [c["name"] for c in version["columns"]] == ["Label", "Units"]
@@ -181,7 +181,7 @@ async def test_columns_are_saved_in_order_with_stable_ids(
 
     # Rename and move: ids are kept, so values stored per column later survive
     changed = [units, {**label, "name": "Variable label"}]
-    response = await client.put(url, json={"columns": changed, "revision": 1})
+    response = await client.put(url, json={"columns": changed, "columnsRevision": 1})
     assert [(c["id"], c["name"]) for c in response.json()["columns"]] == [
         (units["id"], "Units"),
         (label["id"], "Variable label"),
@@ -194,7 +194,7 @@ async def test_columns_are_saved_in_order_with_stable_ids(
         [{"id": "Not-Valid", "name": "X"}],
     ]
     for bad in bad_cases:
-        response = await client.put(url, json={"columns": bad, "revision": 2})
+        response = await client.put(url, json={"columns": bad, "columnsRevision": 2})
         assert response.status_code == 422, bad
 
 
@@ -208,20 +208,28 @@ async def test_locked_columns_are_frozen_on_the_left(
     url = f"/v1/specs/{spec['id']}/versions/1/columns"
     names = ["Variable", "Label", "Units", "Comments"]
     columns = [{"name": name} for name in names]
-    columns = (await client.put(url, json={"columns": columns, "revision": 0})).json()["columns"]
+    columns = (await client.put(url, json={"columns": columns, "columnsRevision": 0})).json()[
+        "columns"
+    ]
     variable, label, units, comments = columns
 
     # Locked columns must be the first ones
     response = await client.put(
-        url, json={"columns": [variable, label, units, {**comments, "locked": True}], "revision": 1}
+        url,
+        json={
+            "columns": [variable, label, units, {**comments, "locked": True}],
+            "columnsRevision": 1,
+        },
     )
     assert response.status_code == 422
 
     # Lock Label (and so Variable); a new column goes at the end
     locked = [{**variable, "locked": True}, {**label, "locked": True}, units, comments]
-    assert (await client.put(url, json={"columns": locked, "revision": 1})).status_code == 200
+    assert (
+        await client.put(url, json={"columns": locked, "columnsRevision": 1})
+    ).status_code == 200
     added = [*locked, {"name": "Source"}]
-    response = await client.put(url, json={"columns": added, "revision": 2})
+    response = await client.put(url, json={"columns": added, "columnsRevision": 2})
     assert response.status_code == 200
     assert [c["name"] for c in response.json()["columns"]] == [
         "Variable",
@@ -234,19 +242,21 @@ async def test_locked_columns_are_frozen_on_the_left(
 
     # Renaming a locked column is fine; moving or deleting it isn't
     renamed = [locked[0], {**locked[1], "name": "Variable label"}, units, comments, source]
-    assert (await client.put(url, json={"columns": renamed, "revision": 3})).status_code == 200
+    assert (
+        await client.put(url, json={"columns": renamed, "columnsRevision": 3})
+    ).status_code == 200
     swapped = [renamed[1], renamed[0], units, comments, source]
-    response = await client.put(url, json={"columns": swapped, "revision": 4})
+    response = await client.put(url, json={"columns": swapped, "columnsRevision": 4})
     assert response.status_code == 422
     assert response.json()["message"] == "The column Variable is locked in its place."
-    response = await client.put(url, json={"columns": renamed[1:], "revision": 4})
+    response = await client.put(url, json={"columns": renamed[1:], "columnsRevision": 4})
     assert response.status_code == 422
 
     # Unlocked again, it can go
     unlocked = [{**renamed[0], "locked": False}, {**renamed[1], "locked": False}, *renamed[2:]]
-    response = await client.put(url, json={"columns": unlocked, "revision": 4})
+    response = await client.put(url, json={"columns": unlocked, "columnsRevision": 4})
     assert response.status_code == 200
-    response = await client.put(url, json={"columns": unlocked[1:], "revision": 5})
+    response = await client.put(url, json={"columns": unlocked[1:], "columnsRevision": 5})
     assert response.status_code == 200
 
 
@@ -263,26 +273,31 @@ async def test_rows_are_edited_cell_by_cell(
     assert (await client.post(f"{url}/rows", json={})).status_code == 409
     names = ["Variable", "Label", "Units"]
     columns = [{"name": name} for name in names]
-    version = (await client.put(f"{url}/columns", json={"columns": columns, "revision": 0})).json()
+    version = (
+        await client.put(f"{url}/columns", json={"columns": columns, "columnsRevision": 0})
+    ).json()
     variable, label, units = (column["id"] for column in version["columns"])
 
     first = (await client.post(f"{url}/rows", json={})).json()["rows"][0]
     assert first["values"] == {}
     # Cells are set one at a time; other cells are kept; "" empties one
     await client.patch(f"{url}/rows/{first['id']}", json={"values": {variable: "DV"}})
-    version = (
+    # A cell save returns only the row (and the new revision), not the whole table
+    saved = (
         await client.patch(
             f"{url}/rows/{first['id']}",
             json={"values": {label: "Dependent variable", units: "ng/mL"}},
         )
     ).json()
-    assert version["rows"][0]["values"] == {
+    assert set(saved) == {"row", "revision", "updatedAt"}
+    assert saved["row"]["values"] == {
         variable: "DV",
         label: "Dependent variable",
         units: "ng/mL",
     }
-    version = (await client.patch(f"{url}/rows/{first['id']}", json={"values": {units: ""}})).json()
-    assert version["rows"][0]["values"] == {variable: "DV", label: "Dependent variable"}
+    saved = (await client.patch(f"{url}/rows/{first['id']}", json={"values": {units: ""}})).json()
+    assert saved["row"]["values"] == {variable: "DV", label: "Dependent variable"}
+    version = (await client.get(url)).json()
     assert version["rowCount"] == 1
 
     # Duplicate (inserted first), move, delete
@@ -305,7 +320,9 @@ async def test_rows_are_edited_cell_by_cell(
     # Deleting a column removes its values
     keep = [column for column in version["columns"] if column["id"] != label]
     version = (
-        await client.put(f"{url}/columns", json={"columns": keep, "revision": version["revision"]})
+        await client.put(
+            f"{url}/columns", json={"columns": keep, "columnsRevision": version["columnsRevision"]}
+        )
     ).json()
     assert version["rows"][0]["values"] == {variable: "DV"}
 
@@ -320,12 +337,14 @@ async def test_status_columns_list_their_values(
     url = f"/v1/specs/{spec['id']}/versions/1/columns"
 
     # New columns are text
-    version = (await client.put(url, json={"columns": [{"name": "Check"}], "revision": 0})).json()
+    version = (
+        await client.put(url, json={"columns": [{"name": "Check"}], "columnsRevision": 0})
+    ).json()
     check = version["columns"][0]
     assert (check["type"], check["options"]) == ("text", [])
 
     status = {**check, "type": "status", "options": [" Draft ", "Done"]}
-    version = (await client.put(url, json={"columns": [status], "revision": 1})).json()
+    version = (await client.put(url, json={"columns": [status], "columnsRevision": 1})).json()
     assert (version["columns"][0]["type"], version["columns"][0]["options"]) == (
         "status",
         ["Draft", "Done"],
@@ -338,7 +357,7 @@ async def test_status_columns_list_their_values(
         {**check, "type": "number"},  # not a type
     ]
     for bad in bad_cases:
-        response = await client.put(url, json={"columns": [bad], "revision": 2})
+        response = await client.put(url, json={"columns": [bad], "columnsRevision": 2})
         assert response.status_code == 422, bad
 
 
@@ -350,22 +369,21 @@ async def test_rich_text_cells(client: httpx.AsyncClient, make_user: UserFactory
     url = f"/v1/specs/{spec['id']}/versions/1"
     version = (
         await client.put(
-            f"{url}/columns", json={"columns": [{"name": "Derivation"}], "revision": 0}
+            f"{url}/columns", json={"columns": [{"name": "Derivation"}], "columnsRevision": 0}
         )
     ).json()
     column = version["columns"][0]
     row = (await client.post(f"{url}/rows", json={})).json()["rows"][0]
-    version = (
-        await client.patch(
-            f"{url}/rows/{row['id']}", json={"values": {column["id"]: "Line one\nLine two"}}
-        )
-    ).json()
+    await client.patch(
+        f"{url}/rows/{row['id']}", json={"values": {column["id"]: "Line one\nLine two"}}
+    )
 
     # Text -> rich text: each line becomes a paragraph (row and cell saves count as revisions)
     rich_column = {**column, "type": "rich_text"}
     version = (
         await client.put(
-            f"{url}/columns", json={"columns": [rich_column], "revision": version["revision"]}
+            f"{url}/columns",
+            json={"columns": [rich_column], "columnsRevision": version["columnsRevision"]},
         )
     ).json()
     doc = json.loads(version["rows"][0]["values"][column["id"]])
@@ -396,12 +414,13 @@ async def test_rich_text_cells(client: httpx.AsyncClient, make_user: UserFactory
             },
         ],
     }
-    version = (
+    saved_row = (
         await client.patch(
             f"{url}/rows/{row['id']}", json={"values": {column["id"]: json.dumps(formatted)}}
         )
-    ).json()
-    saved = json.loads(version["rows"][0]["values"][column["id"]])
+    ).json()["row"]
+    saved = json.loads(saved_row["values"][column["id"]])
+    version = (await client.get(url)).json()
     assert "attrs" not in saved["content"][0]
     assert saved["content"][0]["content"][0]["marks"] == [{"type": "code"}, {"type": "bold"}]
 
@@ -429,7 +448,10 @@ async def test_rich_text_cells(client: httpx.AsyncClient, make_user: UserFactory
     version = (
         await client.put(
             f"{url}/columns",
-            json={"columns": [{**column, "type": "text"}], "revision": version["revision"]},
+            json={
+                "columns": [{**column, "type": "text"}],
+                "columnsRevision": version["columnsRevision"],
+            },
         )
     ).json()
     assert version["rows"][0]["values"][column["id"]] == "DV in ng/mL\n- BLQ = 0"
@@ -471,15 +493,128 @@ async def test_column_widths(client: httpx.AsyncClient, make_user: UserFactory) 
     await client.post(f"/v1/specs/{spec['id']}/versions", json=OUTPUT)
     url = f"/v1/specs/{spec['id']}/versions/1/columns"
 
-    version = (await client.put(url, json={"columns": [{"name": "Label"}], "revision": 0})).json()
+    version = (
+        await client.put(url, json={"columns": [{"name": "Label"}], "columnsRevision": 0})
+    ).json()
     label = version["columns"][0]
     assert label["width"] is None  # automatic
     version = (
-        await client.put(url, json={"columns": [{**label, "width": 240}], "revision": 1})
+        await client.put(url, json={"columns": [{**label, "width": 240}], "columnsRevision": 1})
     ).json()
     assert version["columns"][0]["width"] == 240
     for width in (20, 5000):
         response = await client.put(
-            url, json={"columns": [{**label, "width": width}], "revision": 2}
+            url, json={"columns": [{**label, "width": width}], "columnsRevision": 2}
         )
         assert response.status_code == 422, width
+
+
+async def test_cell_saves_dont_block_column_changes(
+    client: httpx.AsyncClient, make_user: UserFactory
+) -> None:
+    await make_user("ann@example.com")
+    await login(client, "ann@example.com")
+    spec = (await create_tree(client))["ppk"]
+    await client.post(f"/v1/specs/{spec['id']}/versions", json=OUTPUT)
+    url = f"/v1/specs/{spec['id']}/versions/1"
+    opened = (
+        await client.put(
+            f"{url}/columns", json={"columns": [{"name": "Label"}], "columnsRevision": 0}
+        )
+    ).json()
+
+    # Meanwhile someone adds a row and fills a cell: the version moves on, the columns don't
+    row = (await client.post(f"{url}/rows", json={})).json()["rows"][0]
+    label = opened["columns"][0]
+    await client.patch(f"{url}/rows/{row['id']}", json={"values": {label["id"]: "DV"}})
+    after = (await client.get(url)).json()
+    assert after["revision"] > opened["revision"]
+    assert after["columnsRevision"] == opened["columnsRevision"]
+
+    # So a column change based on what was opened still goes through
+    renamed = [{**label, "name": "Variable label"}]
+    response = await client.put(
+        f"{url}/columns", json={"columns": renamed, "columnsRevision": opened["columnsRevision"]}
+    )
+    assert response.status_code == 200
+    # ...but one based on columns someone else has changed since is refused
+    response = await client.put(
+        f"{url}/columns", json={"columns": [label], "columnsRevision": opened["columnsRevision"]}
+    )
+    assert response.status_code == 409
+
+
+async def test_many_rows_in_one_save(client: httpx.AsyncClient, make_user: UserFactory) -> None:
+    await make_user("ann@example.com")
+    await login(client, "ann@example.com")
+    spec = (await create_tree(client))["ppk"]
+    await client.post(f"/v1/specs/{spec['id']}/versions", json=OUTPUT)
+    url = f"/v1/specs/{spec['id']}/versions/1"
+    columns = [{"name": "Variable"}, {"name": "Derivation", "type": "rich_text"}]
+    version = (
+        await client.put(f"{url}/columns", json={"columns": columns, "columnsRevision": 0})
+    ).json()
+    variable, derivation = (column["id"] for column in version["columns"])
+    first = (await client.post(f"{url}/rows", json={})).json()["rows"][0]
+
+    rich = json.dumps(
+        {
+            "type": "doc",
+            "content": [{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}],
+        }
+    )
+    version = (
+        await client.patch(
+            f"{url}/rows",
+            json={
+                "updates": [{"rowId": first["id"], "values": {variable: "ID"}}],
+                "newRows": [{variable: "TIME"}, {variable: "DV", derivation: rich}],
+            },
+        )
+    ).json()
+    assert [row["values"].get(variable) for row in version["rows"]] == ["ID", "TIME", "DV"]
+    assert json.loads(version["rows"][2]["values"][derivation])["type"] == "doc"
+
+    # All or nothing: one bad value and nothing is saved
+    response = await client.patch(
+        f"{url}/rows",
+        json={"newRows": [{variable: "AMT"}, {derivation: "<b>not a document</b>"}]},
+    )
+    assert response.status_code == 422
+    assert len((await client.get(url)).json()["rows"]) == 3
+
+
+async def test_row_put_back_and_text_cell_limit(
+    client: httpx.AsyncClient, make_user: UserFactory
+) -> None:
+    await make_user("ann@example.com")
+    await login(client, "ann@example.com")
+    spec = (await create_tree(client))["ppk"]
+    await client.post(f"/v1/specs/{spec['id']}/versions", json=OUTPUT)
+    url = f"/v1/specs/{spec['id']}/versions/1"
+    columns = [{"name": "Variable"}, {"name": "Derivation", "type": "rich_text"}]
+    version = (
+        await client.put(f"{url}/columns", json={"columns": columns, "columnsRevision": 0})
+    ).json()
+    variable, derivation = (column["id"] for column in version["columns"])
+
+    # A row can be added with its values, at a position (how a deleted row is put back)
+    for name in ("ID", "DV"):
+        await client.post(f"{url}/rows", json={"values": {variable: name}})
+    version = (
+        await client.post(f"{url}/rows", json={"position": 1, "values": {variable: "TIME"}})
+    ).json()
+    assert [row["values"][variable] for row in version["rows"]] == ["ID", "TIME", "DV"]
+
+    # Plain text cells hold up to 5000 characters; rich text has more room
+    row_id = version["rows"][0]["id"]
+    response = await client.patch(f"{url}/rows/{row_id}", json={"values": {variable: "x" * 5001}})
+    assert response.status_code == 422
+    long_rich = json.dumps(
+        {
+            "type": "doc",
+            "content": [{"type": "paragraph", "content": [{"type": "text", "text": "x" * 8000}]}],
+        }
+    )
+    response = await client.patch(f"{url}/rows/{row_id}", json={"values": {derivation: long_rich}})
+    assert response.status_code == 200

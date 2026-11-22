@@ -36,6 +36,7 @@ from app.modules.auth.schemas import (
     CurrentUser,
     EmailRequest,
     LoginRequest,
+    ResendVerificationRequest,
     ResetPasswordRequest,
     SetPasswordRequest,
     SignupRequest,
@@ -118,10 +119,10 @@ async def verify_email(
 @router.post("/resend-verification", status_code=202, response_model=MessageResponse)
 @limiter.limit(AUTH_EMAIL_LIMIT)
 async def resend_verification(
-    request: Request, data: EmailRequest, db: DbSession, notifier: NotifierDep
+    request: Request, data: ResendVerificationRequest, db: DbSession, notifier: NotifierDep
 ) -> MessageResponse:
     """Send a new verification email. Same response whether or not the email exists."""
-    await service.resend_verification(db, data.email, notifier)
+    await service.resend_verification(db, data.email, notifier, data.next)
     return MessageResponse(message=_CHECK_EMAIL)
 
 

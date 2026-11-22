@@ -1,0 +1,87 @@
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import EmailStr
+
+from app.shared.enums import MemberRole, ShareScope
+from app.shared.schemas import ApiModel
+
+
+class SharePath(StrEnum):
+    """The first part of a shared thing's address: /projects/{id}, /studies/{id}, /specs/{id}."""
+
+    PROJECTS = "projects"
+    STUDIES = "studies"
+    SPECS = "specs"
+
+    @property
+    def scope(self) -> ShareScope:
+        return {
+            SharePath.PROJECTS: ShareScope.PROJECT,
+            SharePath.STUDIES: ShareScope.STUDY,
+            SharePath.SPECS: ShareScope.SPEC,
+        }[self]
+
+
+class InvitationCreate(ApiModel):
+    email: EmailStr
+    role: MemberRole
+
+
+class RoleUpdate(ApiModel):
+    role: MemberRole
+
+
+class MemberRead(ApiModel):
+    """Someone given access to this project, study or specification itself."""
+
+    user_id: uuid.UUID
+    name: str
+    email: str
+    role: MemberRole
+    added_at: datetime
+
+
+class InvitationRead(ApiModel):
+    """An invitation not accepted (or cancelled) yet."""
+
+    id: uuid.UUID
+    email: str
+    role: MemberRole
+    invited_by: str | None  # the inviter's name; None if their account is gone
+    created_at: datetime
+    expires_at: datetime
+    expired: bool
+
+
+class ShareInfo(ApiModel):
+    """Who has access here (granted here, not through the project or study above)."""
+
+    members: list[MemberRead]
+    # Open invitations; only shown to people who can share (empty for others)
+    invitations: list[InvitationRead]
+    can_share: bool
+
+
+InvitationStatus = Literal["pending", "expired", "accepted", "revoked", "unavailable"]
+
+
+class InvitationPreview(ApiModel):
+    """What an invitation link is for, shown before signing in or accepting."""
+
+    scope: ShareScope
+    label: str  # e.g. "project BX-100", "study 1001 (BX-100)", "SPEC-1001-PPK"
+    role: MemberRole
+    email: str  # only this address can accept it
+    invited_by: str | None
+    expires_at: datetime
+    # unavailable: the project, study or specification has been deleted
+    status: InvitationStatus
+
+
+class InvitationAccepted(ApiModel):
+    scope: ShareScope
+    scope_id: uuid.UUID
+    label: str

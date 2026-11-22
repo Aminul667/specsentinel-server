@@ -27,3 +27,4 @@ AUTH_LOGIN_LIMIT = "10/15 minutes"
 AUTH_SIGNUP_LIMIT = "5/hour"
 AUTH_EMAIL_LIMIT = "5/hour"  # resend verification, forgot password
 AUTH_REFRESH_LIMIT = "60/minute"
+SHARE_INVITE_LIMIT = "30/hour"  # invitation emails sent by one client

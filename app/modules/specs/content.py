@@ -39,8 +39,10 @@ CONTENT_SCHEMA_VERSION = 3
 MAX_SOURCES = 50
 MAX_COLUMNS = 50
 MAX_ROWS = 500
-# Rich-text cells are stored as JSON, which needs more room than the text it holds
+# Rich-text cells are stored as JSON, which needs more room than the text it holds;
+# plain text and status cells have the smaller limit
 MAX_CELL_LENGTH = 20000
+MAX_TEXT_CELL_LENGTH = 5000
 # The fixed first column of the specification table (row numbers): not stored in `columns`
 ROW_NUMBER_COLUMN = "#"
 
@@ -274,6 +276,9 @@ class SpecContent(ContentModel):
     # Optional rich text shown before and after the table (e.g. an introduction, notes)
     text_before: CellText = ""
     text_after: CellText = ""
+    # Goes up with every change to the columns only, so cell and row saves by others don't
+    # make a column change look like a conflict (column changes send the one they started from)
+    columns_revision: int = 0
 
     @model_validator(mode="after")
     def _rows_match_columns(self) -> "SpecContent":
@@ -292,6 +297,11 @@ class SpecContent(ContentModel):
             for column_id, value in row.values.items():
                 if column_id in rich_columns:
                     normalize_rich_text(value)  # raises if it isn't allowed rich text
+                elif len(value) > MAX_TEXT_CELL_LENGTH:
+                    raise ValueError(
+                        f"A text cell can hold up to {MAX_TEXT_CELL_LENGTH} characters; "
+                        "use a rich-text column for longer text."
+                    )
         return self
 
 

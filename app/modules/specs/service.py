@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from pydantic import ValidationError
@@ -28,6 +29,8 @@ from app.modules.specs.schemas import (
     OutputUpdate,
     RowCreate,
     RowMove,
+    RowSaved,
+    RowsUpdate,
     RowValuesUpdate,
     SourcesUpdate,
     SpecCreate,
@@ -290,6 +293,7 @@ async def _version_read(
             "rows": content.rows if content else [],
             "text_before": content.text_before if content else "",
             "text_after": content.text_after if content else "",
+            "columns_revision": content.columns_revision if content else 0,
             "spec": to_summary(spec, study, project, role),
             "permissions": permissions,
         }
@@ -349,6 +353,18 @@ async def read_version(
     return await _version_read(db, version, spec, study, project, _role(spec_access))
 
 
+@dataclass
+class _Saved:
+    """A version just saved, with what building a response needs."""
+
+    version: SpecVersion
+    content: SpecContent
+    spec: Spec
+    study: Study
+    project: Project
+    role: MemberRole
+
+
 async def _save_section(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -357,6 +373,21 @@ async def _save_section(
     revision: int | None,
     change: Callable[[SpecContent], None],
 ) -> SpecVersionRead:
+    """Change part of a draft version's content and return the whole version (see _save)."""
+    saved = await _save(db, user_id, spec_id, number, revision, change)
+    return await _version_read(
+        db, saved.version, saved.spec, saved.study, saved.project, saved.role
+    )
+
+
+async def _save(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    spec_id: uuid.UUID,
+    number: int,
+    revision: int | None,
+    change: Callable[[SpecContent], None],
+) -> _Saved:
     """Change part of a draft version's content, validated as a whole before it's saved.
 
     With a `revision`, refused if someone saved the version since (sections edited as a
@@ -391,7 +422,7 @@ async def _save_section(
     await db.commit()
     await db.refresh(version)
     await db.refresh(spec)
-    return await _version_read(db, version, spec, study, project, _role(spec_access))
+    return _Saved(version, content, spec, study, project, _role(spec_access))
 
 
 async def update_output(
@@ -422,10 +453,18 @@ async def update_columns(
     """Step 3: replace a draft's specification table columns (new ones get an id).
 
     Columns that were locked and still are must keep their place (locked columns are
-    always the first ones), and can't be deleted while locked.
+    always the first ones), and can't be deleted while locked. Refused if someone else
+    changed the columns since `data.columns_revision`.
     """
 
     def change(content: SpecContent) -> None:
+        if content.columns_revision != data.columns_revision:
+            raise AppError(
+                409,
+                "Someone else changed the columns after you opened them. "
+                "Reload to see their changes.",
+            )
+        content.columns_revision += 1
         new_positions = {column.id: index for index, column in enumerate(data.columns) if column.id}
         locked_now = {column.id for column in data.columns if column.id and column.locked}
         old = content.columns
@@ -463,7 +502,7 @@ async def update_columns(
                     if not row.values[column.id]:
                         del row.values[column.id]
 
-    return await _save_section(db, user_id, spec_id, number, data.revision, change)
+    return await _save_section(db, user_id, spec_id, number, None, change)
 
 
 def _convert(value: str, before: ColumnType, after: ColumnType) -> str:
@@ -488,7 +527,8 @@ def _row_index(content: SpecContent, row_id: str) -> int:
 async def add_row(
     db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: RowCreate
 ) -> SpecVersionRead:
-    """Insert a row (at `position`, or at the end), empty or as a copy of another row."""
+    """Insert a row (at `position`, or at the end): empty, a copy of another row, and/or
+    with the given values (e.g. putting back a deleted row)."""
 
     def change(content: SpecContent) -> None:
         if not content.columns:
@@ -498,6 +538,7 @@ async def add_row(
         values: dict[str, str] = {}
         if data.copy_from:
             values = dict(content.rows[_row_index(content, data.copy_from)].values)
+        values = _merge_values(content, values, data.values)
         position = len(content.rows) if data.position is None else data.position
         row = SpecRow(id=uuid.uuid4().hex[:12], values=values)
         content.rows.insert(min(position, len(content.rows)), row)
@@ -512,24 +553,55 @@ async def update_row(
     number: int,
     row_id: str,
     data: RowValuesUpdate,
-) -> SpecVersionRead:
-    """Set some cells of a row (by column id); "" empties a cell. Other cells are kept."""
+) -> RowSaved:
+    """Set some cells of a row (by column id); "" empties a cell. Other cells are kept.
+
+    Returns just that row and the version's new revision: cell saves are the most frequent,
+    so they don't send the whole table back.
+    """
 
     def change(content: SpecContent) -> None:
         row = content.rows[_row_index(content, row_id)]
-        rich = {column.id for column in content.columns if column.type == ColumnType.RICH_TEXT}
-        values = dict(row.values)
-        for column_id, value in data.values.items():
-            if column_id in rich:
-                try:
-                    value = normalize_rich_text(value)
-                except ValueError as error:
-                    raise AppError(422, str(error)) from error
-            if value == "":
-                values.pop(column_id, None)
-            else:
-                values[column_id] = value
-        row.values = values
+        row.values = _merge_values(content, row.values, data.values)
+
+    saved = await _save(db, user_id, spec_id, number, None, change)
+    row = saved.content.rows[_row_index(saved.content, row_id)]
+    return RowSaved(row=row, revision=saved.version.revision, updated_at=saved.version.updated_at)
+
+
+def _merge_values(
+    content: SpecContent, current: dict[str, str], changes: dict[str, str]
+) -> dict[str, str]:
+    """A row's values with `changes` applied: "" empties a cell; rich text is cleaned."""
+    rich = {column.id for column in content.columns if column.type == ColumnType.RICH_TEXT}
+    values = dict(current)
+    for column_id, value in changes.items():
+        if column_id in rich:
+            try:
+                value = normalize_rich_text(value)
+            except ValueError as error:
+                raise AppError(422, str(error)) from error
+        if value == "":
+            values.pop(column_id, None)
+        else:
+            values[column_id] = value
+    return values
+
+
+async def update_rows(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: RowsUpdate
+) -> SpecVersionRead:
+    """Set cells in many rows and add new rows at the end, all in one save (e.g. a paste)."""
+
+    def change(content: SpecContent) -> None:
+        if len(content.rows) + len(data.new_rows) > MAX_ROWS:
+            raise AppError(422, f"A specification table can have up to {MAX_ROWS} rows.")
+        for update in data.updates:
+            row = content.rows[_row_index(content, update.row_id)]
+            row.values = _merge_values(content, row.values, update.values)
+        for values in data.new_rows:
+            new_values = _merge_values(content, {}, values)
+            content.rows.append(SpecRow(id=uuid.uuid4().hex[:12], values=new_values))
 
     return await _save_section(db, user_id, spec_id, number, None, change)
 

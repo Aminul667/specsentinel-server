@@ -13,9 +13,16 @@ from app.modules.specs.models import Spec
 from app.modules.studies.models import Study, StudyMember
 from app.modules.studies.schemas import StudyCreate, StudyRead, StudyUpdate
 from app.shared.enums import MemberRole
+from app.shared.schemas import InnerAccessRead
 
 
-def to_read(study: Study, project: Project, role: MemberRole | None, spec_count: int) -> StudyRead:
+def to_read(
+    study: Study,
+    project: Project,
+    role: MemberRole | None,
+    spec_count: int,
+    inner: access.InnerAccess | None = None,
+) -> StudyRead:
     return StudyRead(
         id=study.id,
         number=study.number,
@@ -25,6 +32,7 @@ def to_read(study: Study, project: Project, role: MemberRole | None, spec_count:
         project=ProjectRef(id=project.id, code=project.code, title=project.title),
         spec_count=spec_count,
         my_role=role,
+        inner_access=InnerAccessRead(role=inner.role, places=inner.places) if inner else None,
         permissions=member_permissions(role),
         created_at=study.created_at,
         updated_at=study.updated_at,
@@ -90,13 +98,24 @@ async def list_studies(
 
     roles = await access.study_roles(db, user_id, studies, {project.id: project_access.role})
     counts = await _spec_counts(db, user_id, roles)
-    return [to_read(study, project, roles[study.id], counts.get(study.id, 0)) for study in studies]
+    inner = await access.inner_access_in_studies(
+        db, user_id, [study_id for study_id, role in roles.items() if role is None]
+    )
+    return [
+        to_read(study, project, roles[study.id], counts.get(study.id, 0), inner.get(study.id))
+        for study in studies
+    ]
 
 
 async def read_study(db: AsyncSession, user_id: uuid.UUID, study_id: uuid.UUID) -> StudyRead:
     study, project, study_access = await access.get_study(db, user_id, study_id)
     counts = await _spec_counts(db, user_id, {study.id: study_access.role})
-    return to_read(study, project, study_access.role, counts.get(study.id, 0))
+    inner = (
+        await access.inner_access_in_studies(db, user_id, [study.id])
+        if study_access.role is None
+        else {}
+    )
+    return to_read(study, project, study_access.role, counts.get(study.id, 0), inner.get(study.id))
 
 
 async def update_study(

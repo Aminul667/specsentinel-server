@@ -24,6 +24,14 @@ SAMPLES = {
         "login_link": "http://frontend.test/login",
         "reset_link": "http://frontend.test/forgot-password",
     },
+    "invitation": {
+        "inviter": "Ann",
+        "place": "SPEC-1001-PPK",
+        "role": "reviewer",
+        "email": "ben@example.com",
+        "link": "http://frontend.test/invitations/abc",
+        "expires_hours": 72,
+    },
 }
 
 

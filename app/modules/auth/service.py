@@ -291,7 +291,9 @@ async def signup(db: AsyncSession, data: SignupRequest, notifier: Notifier) -> U
                 db, existing, AuthTokenType.EMAIL_VERIFICATION, _verification_ttl()
             )
             await db.commit()
-            notifier.verification_email(to=existing.email, name=existing.name, token=token)
+            notifier.verification_email(
+                to=existing.email, name=existing.name, token=token, next_path=data.next
+            )
         else:
             notifier.account_exists_email(to=existing.email, name=existing.name)
         return None
@@ -303,7 +305,7 @@ async def signup(db: AsyncSession, data: SignupRequest, notifier: Notifier) -> U
         db, user, AuthTokenType.EMAIL_VERIFICATION, _verification_ttl()
     )
     await db.commit()
-    notifier.verification_email(to=user.email, name=user.name, token=token)
+    notifier.verification_email(to=user.email, name=user.name, token=token, next_path=data.next)
     return None if settings.REQUIRE_EMAIL_VERIFICATION else user
 
 
@@ -315,7 +317,9 @@ async def verify_email(db: AsyncSession, raw_token: str) -> User:
     return user
 
 
-async def resend_verification(db: AsyncSession, email: str, notifier: Notifier) -> None:
+async def resend_verification(
+    db: AsyncSession, email: str, notifier: Notifier, next_path: str | None = None
+) -> None:
     user = await users_service.get_by_email(db, email)
     if user is None or user.email_verified or not user.is_active:
         return
@@ -323,7 +327,7 @@ async def resend_verification(db: AsyncSession, email: str, notifier: Notifier) 
         db, user, AuthTokenType.EMAIL_VERIFICATION, _verification_ttl()
     )
     await db.commit()
-    notifier.verification_email(to=user.email, name=user.name, token=token)
+    notifier.verification_email(to=user.email, name=user.name, token=token, next_path=next_path)
 
 
 # --- Password login ----------------------------------------------------------------

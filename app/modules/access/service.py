@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions.app_error import AppError
 from app.modules.auth.permissions import Permission, highest_role, member_permissions
 from app.modules.projects.models import Project, ProjectMember
-from app.modules.specs.models import Spec, SpecMember
+from app.modules.specs.models import Spec, SpecMember, spec_identifier
 from app.modules.studies.models import Study, StudyMember
 from app.modules.workspaces.models import WorkspaceMember
 from app.shared.enums import MemberRole, WorkspaceRole
@@ -276,3 +276,84 @@ async def get_spec(
     if role is None:
         raise AppError(404, "Specification not found.")
     return spec, study, project, Access(role)
+
+
+# --- Access only inside (for "your role" where it isn't on the whole project/study) -----
+
+
+@dataclass(frozen=True)
+class InnerAccess:
+    """Someone with no role on a project/study, but with access to things inside it."""
+
+    role: MemberRole  # the highest of those roles
+    places: list[str]  # where, e.g. ["study 1001", "SPEC-1002-PPK"]
+
+
+def _merge_inner(rows: Iterable[tuple[uuid.UUID, MemberRole, str]]) -> dict[uuid.UUID, InnerAccess]:
+    roles: dict[uuid.UUID, MemberRole] = {}
+    places: dict[uuid.UUID, list[str]] = {}
+    for owner_id, role, place in rows:
+        roles[owner_id] = highest_role(roles.get(owner_id), role) or role
+        places.setdefault(owner_id, []).append(place)
+    return {owner_id: InnerAccess(roles[owner_id], sorted(places[owner_id])) for owner_id in roles}
+
+
+async def inner_access_in_projects(
+    db: AsyncSession, user_id: uuid.UUID, project_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, InnerAccess]:
+    """For each project: the user's studies and specifications inside it (with no project role)."""
+    ids = list(project_ids)
+    if not ids:
+        return {}
+    studies = (
+        await db.execute(
+            select(Study.project_id, StudyMember.role, Study.number)
+            .join(StudyMember, StudyMember.study_id == Study.id)
+            .where(
+                StudyMember.user_id == user_id,
+                Study.project_id.in_(ids),
+                Study.deleted_at.is_(None),
+            )
+        )
+    ).all()
+    specs = (
+        await db.execute(
+            select(Study.project_id, SpecMember.role, Study.number, Spec.dataset_type)
+            .join(Spec, Spec.id == SpecMember.spec_id)
+            .join(Study, Study.id == Spec.study_id)
+            .where(
+                SpecMember.user_id == user_id,
+                Study.project_id.in_(ids),
+                Spec.deleted_at.is_(None),
+                Study.deleted_at.is_(None),
+            )
+        )
+    ).all()
+    return _merge_inner(
+        [(project_id, role, f"study {number}") for project_id, role, number in studies]
+        + [
+            (project_id, role, spec_identifier(number, dataset_type))
+            for project_id, role, number, dataset_type in specs
+        ]
+    )
+
+
+async def inner_access_in_studies(
+    db: AsyncSession, user_id: uuid.UUID, study_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, InnerAccess]:
+    """For each study: the user's specifications inside it (with no study role)."""
+    ids = list(study_ids)
+    if not ids:
+        return {}
+    specs = (
+        await db.execute(
+            select(Spec.study_id, SpecMember.role, Study.number, Spec.dataset_type)
+            .join(Spec, Spec.id == SpecMember.spec_id)
+            .join(Study, Study.id == Spec.study_id)
+            .where(SpecMember.user_id == user_id, Spec.study_id.in_(ids), Spec.deleted_at.is_(None))
+        )
+    ).all()
+    return _merge_inner(
+        (study_id, role, spec_identifier(number, dataset_type))
+        for study_id, role, number, dataset_type in specs
+    )

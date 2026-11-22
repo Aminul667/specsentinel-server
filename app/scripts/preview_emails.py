@@ -50,6 +50,20 @@ def _samples(to: str) -> list[OutgoingEmail]:
             },
             text="Preview of the account-exists email.",
         ),
+        OutgoingEmail(
+            to=to,
+            subject=f"[Preview] Ann invited you to SPEC-1001-PPK on {settings.APP_NAME}",
+            template_name="invitation",
+            context={
+                "inviter": "Ann",
+                "place": "SPEC-1001-PPK",
+                "role": "reviewer",
+                "email": to,
+                "link": frontend_link("/invitations/preview-token"),
+                "expires_hours": settings.INVITATION_EXPIRE_HOURS,
+            },
+            text="Preview of the invitation email.",
+        ),
     ]
 
 

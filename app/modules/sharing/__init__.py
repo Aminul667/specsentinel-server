@@ -1,4 +1,2 @@
-"""Sharing: spec members (owner/editor/reviewer/viewer) and email invitations.
-
-Not implemented yet. Follow the module pattern: router.py, schemas.py, service.py, models.py.
-"""
+"""Sharing: inviting people to a project, study or specification by email, and managing
+who has access (the member tables live with each of those modules)."""

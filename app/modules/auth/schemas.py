@@ -21,10 +21,16 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 OneTimeToken = Annotated[str, StringConstraints(min_length=10, max_length=200)]
 
 
+# A page in the frontend to continue to after verifying (e.g. an invitation): a path only,
+# so the verification link can't send anyone to another site
+NextPath = Annotated[str, StringConstraints(max_length=300, pattern=r"^/([^/\\\s]\S*)?$")]
+
+
 class SignupRequest(ApiModel):
     name: Name
     email: EmailStr
     password: NewPassword
+    next: NextPath | None = None  # where the verification link leads after verifying
 
 
 class LoginRequest(ApiModel):
@@ -34,6 +40,10 @@ class LoginRequest(ApiModel):
 
 class EmailRequest(ApiModel):
     email: EmailStr
+
+
+class ResendVerificationRequest(EmailRequest):
+    next: NextPath | None = None  # as in SignupRequest
 
 
 class TokenRequest(ApiModel):

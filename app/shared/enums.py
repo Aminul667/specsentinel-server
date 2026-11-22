@@ -62,3 +62,11 @@ class SpecVersionStatus(StrEnum):
     IN_REVIEW = "in_review"
     APPROVED = "approved"
     CHANGES_REQUESTED = "changes_requested"
+
+
+class ShareScope(StrEnum):
+    """What someone is invited to (or a member of): a whole project, one study, or one spec."""
+
+    PROJECT = "project"
+    STUDY = "study"
+    SPEC = "spec"

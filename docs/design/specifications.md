@@ -49,9 +49,18 @@ People are added at one of three levels; each level gives a role (owner, editor,
 | **Specification member** | That one specification (plus its study's and project's names) |
 
 - A person's **effective role** on anything is the **highest** role that applies (project, study or specification level). Workspace owners and admins are owners of every project in the workspace.
+- Someone who sees a project or study only through access to something inside it has no role on it (`myRole: null`). Its `innerAccess` gives their highest role inside and where (`{role: "reviewer", places: ["SPEC-1001-PPK"]}`); the UI shows that role, with a note on hover saying it applies there only.
 - What each role may do comes from `MEMBER_ROLE_PERMISSIONS` (view, export, comment, review, edit, share, approve, delete).
 - Anything you can't see answers **404** (never 403), so it looks like it doesn't exist. Things you can see but not change answer **403** with the reason.
-- **Now:** the creator becomes **owner** of what they create. **Later (sharing step):** invitations by email at project, study or specification level.
+- The creator becomes **owner** of what they create.
+
+### Sharing (built)
+
+- **Share** on a project, study or specification page opens a dialog: who has access there (granted at that level), and for owners an invite form (email + role, with what each role can do), role changes, removing people, and the open invitations (resend, cancel). Anyone can leave; the last owner can't be removed or demoted.
+  - Owners see **Share**. Other members (viewer, reviewer, editor) see **People** instead: the same dialog with only who has access, and leaving. Someone who sees the place only through something inside it has no button, and the member list answers 403 for them.
+- **Invitations** are emailed with a link to `/invitations/{token}` (only the token's hash is stored). They expire after **72 hours** (`INVITATION_EXPIRE_HOURS`). Inviting the same address again renews the invitation (new link, new expiry, the new role); cancelling stops the link.
+- **Accepting** needs a signed-in account whose **verified** email is the **invited one** (others get `invitation_other_email`; unverified `email_not_verified`). The invitation page shows what it's for before signing in, and leads to sign-in or sign-up with `?next=` back to it (sign-up carries it in the verification email too, so verifying continues to the invitation; only paths within the app are accepted); signed in as someone else, it offers to sign out and switch. Accepting adds the membership (never lowering a role someone already has) and opens the place.
+- API: `GET /{projects|studies|specs}/{id}/members`, `POST …/invitations` (owners; rate-limited), `PATCH|DELETE …/members/{userId}`, `DELETE /invitations/{id}`, `GET /invitations/token/{token}` (no sign-in), `POST /invitations/token/{token}/accept`.
 
 ## A4. Data model
 
@@ -136,6 +145,7 @@ erDiagram
 | `PATCH /v1/specs/{id}/versions/{n}/rows/{rowId}` | edit, draft only | Set some cells by column id (`""` empties one); others kept |
 | `POST /v1/specs/{id}/versions/{n}/rows/{rowId}/move` | edit, draft only | Move a row to `position` |
 | `DELETE /v1/specs/{id}/versions/{n}/rows/{rowId}` | edit, draft only | Delete a row; returns the version |
+| `PATCH /v1/specs/{id}/versions/{n}/rows` | edit, draft only | Set cells in many rows and add rows at the end, in one save, all or nothing (used by paste) |
 
 ## A6. Screens (this part)
 
@@ -172,7 +182,12 @@ A specification is created (study page, dataset type) without a version. On its 
    - Columns have a stable id, so values stored per column later survive renames and moves. They belong to this version; reusable column sets ("templates") may come later.
    - **Rows** are the variables. "Add row" adds an empty row at the end and starts typing in its first cell. Cells are edited in place, like a spreadsheet: click (or Enter, or just type) to edit; Enter saves and moves down (Shift+Enter: new line), Tab moves right, Esc cancels, arrows move, Delete empties. Every cell is plain text (Variable included) and saves when you leave it; long text gets a larger editor over the cell.
    - The # column is narrow: it shows the row number, and on hover the row's **drag handle** and **delete** icon in its place. Dragging the handle reorders the row; clicking it (or Enter) opens the row menu: insert above / below, duplicate, move up / down, delete (confirmed). The menus' move items are the keyboard way to reorder.
-   - Saving: cells and rows save individually, without the revision check, so people editing different rows don't block each other (same cell: last save wins). The client sends one request at a time, in order; the server locks the version row while writing.
+   - Saving: cells and rows save individually, without the revision check, so people editing different rows don't block each other (same cell: last save wins). Column changes check `columnsRevision`, which only column changes move, so other people's cell saves never make a column change look like a conflict. The client sends one request at a time, in order; the server locks the version row while writing.
+   - **Undo**: deleting a column or row shows an "Undo" in its confirmation toast; a row is put back with its values at its place (`POST …/rows` takes `values`), a column with its id, type and width at its place, then its values.
+   - Cell saves (`PATCH …/rows/{rowId}`) return only the row and the new revision (`RowSaved`), not the whole table; the client merges it into what it has. (The server still rewrites the version's whole JSON per save; rows in their own table would be the next step if tables grow large.)
+   - Cell limits: plain text and status cells up to 5,000 characters; rich-text cells up to 20,000 (stored as JSON).
+   - Live refresh: while nothing is being typed or saved, the table reloads every 15 s and when the tab regains focus, so other people's changes show up.
+   - **Paste from Excel / Sheets**: with a cell selected, pasting a copied block fills the cells from there (tab-separated, quoted cells may hold line breaks); rows beyond the end are added, columns beyond the last are left out (the message says how many). Rich-text columns get the text as paragraphs. One save for the whole paste.
    - **Text before / after the table** (optional, one each): a faint "+ Add text before the table" / "+ Add text after the table" line (Notion-style); clicking it places a borderless rich-text block there (same formatting as rich-text cells; the toolbar shows while writing). It saves on its own shortly after typing stops and when it loses focus; a remove icon on hover deletes it (confirmed when it has text). Stored as `text_before` / `text_after` (rich-text JSON, "" when absent), saved with `PUT /specs/{id}/versions/{n}/texts` (only the fields sent change, no revision check). The version page shows them above and below the table.
    - "Finish" needs at least one column and one row.
    - Later: paste a block of cells from Excel; on phones, a row opens as a form.

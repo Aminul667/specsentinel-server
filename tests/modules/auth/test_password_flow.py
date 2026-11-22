@@ -1,12 +1,14 @@
 """Email + password: sign-up, verification, login, logout, password reset. Needs Postgres."""
 
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.modules.notifications.email import OutgoingEmail
 from tests.conftest import TEST_PASSWORD, UserFactory, token_from_email
 
 NEW_PASSWORD = "an-even-better-password"
@@ -200,3 +202,26 @@ async def test_optional_verification_rejects_duplicate_email(
     )
     assert response.status_code == 409
     assert outbox == []
+
+
+async def test_verification_link_leads_back_to_a_page(
+    client: httpx.AsyncClient, outbox: list[OutgoingEmail]
+) -> None:
+    """Signing up from an invitation: the link in the email returns to it after verifying."""
+    body = {"name": "Ben", "email": "ben@example.com", "password": TEST_PASSWORD}
+    response = await client.post("/v1/auth/signup", json={**body, "next": "/invitations/abc"})
+    assert response.status_code == 200, response.text
+    link = urlparse(str(outbox[-1].context["link"]))
+    assert parse_qs(link.query)["next"] == ["/invitations/abc"]
+
+    # Resending keeps it
+    await client.post(
+        "/v1/auth/resend-verification",
+        json={"email": "ben@example.com", "next": "/invitations/abc"},
+    )
+    assert parse_qs(urlparse(str(outbox[-1].context["link"])).query)["next"] == ["/invitations/abc"]
+
+    # Only paths inside the app: never another site
+    for bad in ("https://evil.example", "//evil.example", r"/\evil.example", "/a b"):
+        response = await client.post("/v1/auth/signup", json={**body, "next": bad})
+        assert response.status_code == 422, bad

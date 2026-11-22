@@ -26,8 +26,13 @@ class Notifier:
     def _queue(self, email: OutgoingEmail) -> None:
         self._background.add_task(self._sender.send_safely, email)
 
-    def verification_email(self, *, to: str, name: str, token: str) -> None:
-        link = frontend_link("/verify-email", token=token)
+    def verification_email(
+        self, *, to: str, name: str, token: str, next_path: str | None = None
+    ) -> None:
+        """`next_path`: a frontend path to continue to after verifying (e.g. an invitation)."""
+        link = frontend_link(
+            "/verify-email", token=token, **({"next": next_path} if next_path else {})
+        )
         hours = settings.EMAIL_VERIFY_TOKEN_EXPIRE_HOURS
         self._queue(
             OutgoingEmail(
@@ -52,6 +57,28 @@ class Notifier:
                 text=f"Hi {name},\n\nReset your password: {link}\n\n"
                 f"This link expires in {minutes} minutes. If you didn't ask for this, "
                 "you can ignore this email.",
+            )
+        )
+
+    def invitation_email(self, *, to: str, inviter: str, place: str, role: str, token: str) -> None:
+        link = frontend_link(f"/invitations/{token}")
+        hours = settings.INVITATION_EXPIRE_HOURS
+        self._queue(
+            OutgoingEmail(
+                to=to,
+                subject=f"{inviter} invited you to {place} on {settings.APP_NAME}",
+                template_name="invitation",
+                context={
+                    "inviter": inviter,
+                    "place": place,
+                    "role": role,
+                    "email": to,
+                    "link": link,
+                    "expires_hours": hours,
+                },
+                text=f"{inviter} invited you to {place} on {settings.APP_NAME} as {role}.\n\n"
+                f"Accept the invitation: {link}\n\n"
+                f"It is for {to} only and expires in {hours} hours.",
             )
         )
 

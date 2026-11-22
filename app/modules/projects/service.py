@@ -16,9 +16,15 @@ from app.modules.workspaces.service import get_personal_workspace
 from app.shared.enums import MemberRole
 from app.shared.pagination import Page, QueryParams
 from app.shared.query_builder import paginate
+from app.shared.schemas import InnerAccessRead
 
 
-def to_read(project: Project, role: MemberRole | None, study_count: int) -> ProjectRead:
+def to_read(
+    project: Project,
+    role: MemberRole | None,
+    study_count: int,
+    inner: access.InnerAccess | None = None,
+) -> ProjectRead:
     return ProjectRead(
         id=project.id,
         code=project.code,
@@ -28,6 +34,7 @@ def to_read(project: Project, role: MemberRole | None, study_count: int) -> Proj
         description=project.description,
         study_count=study_count,
         my_role=role,
+        inner_access=InnerAccessRead(role=inner.role, places=inner.places) if inner else None,
         permissions=member_permissions(role),
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -111,7 +118,13 @@ async def list_projects(
     projects: list[Project] = rows
     roles = await access.project_roles(db, user_id, projects)
     counts = await _study_counts(db, user_id, roles)
-    items = [to_read(project, roles[project.id], counts.get(project.id, 0)) for project in projects]
+    inner = await access.inner_access_in_projects(
+        db, user_id, [project_id for project_id, role in roles.items() if role is None]
+    )
+    items = [
+        to_read(project, roles[project.id], counts.get(project.id, 0), inner.get(project.id))
+        for project in projects
+    ]
     return Page.create(items, total=total, params=params)
 
 
@@ -119,7 +132,12 @@ async def read_project(
     db: AsyncSession, user_id: uuid.UUID, project: Project, project_access: Access
 ) -> ProjectRead:
     counts = await _study_counts(db, user_id, {project.id: project_access.role})
-    return to_read(project, project_access.role, counts.get(project.id, 0))
+    inner = (
+        await access.inner_access_in_projects(db, user_id, [project.id])
+        if project_access.role is None
+        else {}
+    )
+    return to_read(project, project_access.role, counts.get(project.id, 0), inner.get(project.id))
 
 
 async def update_project(

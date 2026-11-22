@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     REFRESH_REUSE_GRACE_SECONDS: int = 10
     EMAIL_VERIFY_TOKEN_EXPIRE_HOURS: int = 24
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 60
+    # How long an invitation link works (accepting also needs the invited, verified email)
+    INVITATION_EXPIRE_HOURS: int = 72
     # When False, users can sign in before verifying their email (a verification email is
     # still sent). Defaults to True so a missing setting is the safe choice.
     REQUIRE_EMAIL_VERIFICATION: bool = True

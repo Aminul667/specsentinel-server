@@ -6,6 +6,7 @@ from pydantic import Field
 
 from app.modules.projects.schemas import ProjectRef
 from app.modules.specs.content import (
+    MAX_ROWS,
     CellText,
     ColumnInputList,
     OutputDataset,
@@ -89,7 +90,9 @@ class ColumnsUpdate(ApiModel):
     """The whole column list in order: adding, editing, moving and deleting all send it."""
 
     columns: ColumnInputList
-    revision: int  # as in OutputUpdate
+    # The columns_revision the change started from; a mismatch means someone else changed
+    # the columns meanwhile (cell and row saves don't count)
+    columns_revision: int
 
 
 class RowCreate(ApiModel):
@@ -97,12 +100,34 @@ class RowCreate(ApiModel):
 
     position: Annotated[int, Field(ge=0)] | None = None
     copy_from: RowId | None = None  # duplicate this row's values
+    # The new row's cells by column id (e.g. putting back a deleted row); over a copy's
+    values: dict[str, CellText] = Field(default_factory=dict)
 
 
 class RowValuesUpdate(ApiModel):
     """Cells to set, by column id; "" empties one. Cells not listed are kept."""
 
     values: dict[str, CellText]
+
+
+class RowSaved(ApiModel):
+    """What a cell save returns: only the row, and the version's new revision."""
+
+    row: SpecRow
+    revision: int
+    updated_at: datetime
+
+
+class RowCellsUpdate(RowValuesUpdate):
+    row_id: RowId
+
+
+class RowsUpdate(ApiModel):
+    """Many rows at once (e.g. a paste): cells to set in existing rows, and new rows to add
+    at the end (each as its cells by column id). Saved together, or not at all."""
+
+    updates: Annotated[list[RowCellsUpdate], Field(default_factory=list, max_length=MAX_ROWS)]
+    new_rows: Annotated[list[dict[str, CellText]], Field(default_factory=list, max_length=MAX_ROWS)]
 
 
 class RowMove(ApiModel):
@@ -125,5 +150,6 @@ class SpecVersionRead(SpecVersionSummary):
     # Rich text (JSON) shown before and after the table; "" when not written
     text_before: str
     text_after: str
+    columns_revision: int  # send it back with column changes
     spec: SpecSummary
     permissions: list[str]  # what you can do with this version (edit only while a draft)
