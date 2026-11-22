@@ -328,7 +328,7 @@ async def start_next_version(
         raise AppError(409, f"{identifier} has no version yet. Create v1 first.")
     if blocked := _new_version_blocked(spec, identifier):
         raise AppError(409, blocked)
-    latest = await _load_version(db, spec.id, spec.current_version)
+    latest = await load_version(db, spec.id, spec.current_version)
     content = read_content(latest.content)
     if content is None:
         raise AppError(409, f"{version_label(identifier, latest.number)} has no content to copy.")
@@ -375,13 +375,13 @@ async def delete_version(
     """
     spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
     spec_access.require(Permission.DELETE, "delete versions of this specification")
-    version = await _load_version(db, spec.id, number, for_update=True)
+    version = await load_version(db, spec.id, number, for_update=True)
     label = version_label(spec_identifier(study.number, spec.dataset_type), number)
     if number != spec.current_version:
         raise AppError(409, f"{label} isn't the latest version. Only the latest can be deleted.")
     if version.status not in EDITABLE_STATUSES:
         raise AppError(409, f"{label} is {STATUS_PHRASES[version.status]} and can't be deleted.")
-    previous = await _load_version(db, spec.id, number - 1) if number > 1 else None
+    previous = await load_version(db, spec.id, number - 1) if number > 1 else None
     await db.delete(version)
     spec.current_version = previous.number if previous else None
     spec.current_status = previous.status if previous else None
@@ -391,7 +391,7 @@ async def delete_version(
     await db.commit()
 
 
-async def _load_version(
+async def load_version(
     db: AsyncSession, spec_id: uuid.UUID, number: int, *, for_update: bool = False
 ) -> SpecVersion:
     query = select(SpecVersion).where(SpecVersion.spec_id == spec_id, SpecVersion.number == number)
@@ -408,7 +408,7 @@ async def read_version(
     db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int
 ) -> SpecVersionRead:
     spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
-    version = await _load_version(db, spec.id, number)
+    version = await load_version(db, spec.id, number)
     return await _version_read(db, version, spec, study, project, _role(spec_access))
 
 
@@ -455,7 +455,7 @@ async def _save(
     """
     spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
     spec_access.require(Permission.EDIT, "edit this specification")
-    version = await _load_version(db, spec.id, number, for_update=True)
+    version = await load_version(db, spec.id, number, for_update=True)
     label = version_label(spec_identifier(study.number, spec.dataset_type), number)
     if version.status not in EDITABLE_STATUSES:
         raise AppError(409, f"{label} is {STATUS_PHRASES[version.status]} and can't change.")

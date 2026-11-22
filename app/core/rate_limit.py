@@ -28,3 +28,4 @@ AUTH_SIGNUP_LIMIT = "5/hour"
 AUTH_EMAIL_LIMIT = "5/hour"  # resend verification, forgot password
 AUTH_REFRESH_LIMIT = "60/minute"
 SHARE_INVITE_LIMIT = "30/hour"  # invitation emails sent by one client
+EXPORT_LIMIT = "60/hour"  # specification files built by one client
