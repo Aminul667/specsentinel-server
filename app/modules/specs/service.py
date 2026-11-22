@@ -303,19 +303,52 @@ async def _version_read(
 async def create_version(
     db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, output: OutputDataset
 ) -> SpecVersionRead:
-    """Start the next version (v1 first) as a draft from its output dataset (step 1)."""
+    """Create v1 as a draft from its output dataset (step 1 of the setup)."""
+    spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
+    spec_access.require(Permission.EDIT, "create versions of this specification")
+    if spec.current_version is not None:
+        identifier = spec_identifier(study.number, spec.dataset_type)
+        raise AppError(
+            409,
+            f"{identifier} already has versions. Later versions start as a copy of the "
+            "latest approved one.",
+        )
+    content = SpecContent(output=output, sources=[], columns=[], rows=[])
+    return await _add_version(db, user_id, (spec, study, project, spec_access), content)
+
+
+async def start_next_version(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID
+) -> SpecVersionRead:
+    """Start the next version as a draft copy of the latest one, once that is approved."""
     spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
     spec_access.require(Permission.EDIT, "create versions of this specification")
     identifier = spec_identifier(study.number, spec.dataset_type)
+    if spec.current_version is None:
+        raise AppError(409, f"{identifier} has no version yet. Create v1 first.")
     if blocked := _new_version_blocked(spec, identifier):
         raise AppError(409, blocked)
+    latest = await _load_version(db, spec.id, spec.current_version)
+    content = read_content(latest.content)
+    if content is None:
+        raise AppError(409, f"{version_label(identifier, latest.number)} has no content to copy.")
+    return await _add_version(db, user_id, (spec, study, project, spec_access), content)
 
+
+async def _add_version(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    loaded: tuple[Spec, Study, Project, access.Access],
+    content: SpecContent,
+) -> SpecVersionRead:
+    """Add the specification's next version as a draft with this content."""
+    spec, study, project, spec_access = loaded
     number = (spec.current_version or 0) + 1
     version = SpecVersion(
         spec_id=spec.id,
         number=number,
         status=SpecVersionStatus.DRAFT,
-        content=SpecContent(output=output, sources=[], columns=[], rows=[]).model_dump(mode="json"),
+        content=content.model_dump(mode="json"),
         schema_version=CONTENT_SCHEMA_VERSION,
         created_by_id=user_id,
         updated_by_id=user_id,
@@ -330,6 +363,32 @@ async def create_version(
     await db.refresh(version)
     await db.refresh(spec)
     return await _version_read(db, version, spec, study, project, _role(spec_access))
+
+
+async def delete_version(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int
+) -> None:
+    """Delete the latest version while it isn't approved or in review (owners only).
+
+    The version before it becomes the current one again; without one, the specification
+    goes back to having no version.
+    """
+    spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
+    spec_access.require(Permission.DELETE, "delete versions of this specification")
+    version = await _load_version(db, spec.id, number, for_update=True)
+    label = version_label(spec_identifier(study.number, spec.dataset_type), number)
+    if number != spec.current_version:
+        raise AppError(409, f"{label} isn't the latest version. Only the latest can be deleted.")
+    if version.status not in EDITABLE_STATUSES:
+        raise AppError(409, f"{label} is {STATUS_PHRASES[version.status]} and can't be deleted.")
+    previous = await _load_version(db, spec.id, number - 1) if number > 1 else None
+    await db.delete(version)
+    spec.current_version = previous.number if previous else None
+    spec.current_status = previous.status if previous else None
+    now = datetime.now(UTC)
+    study.updated_at = now
+    project.updated_at = now
+    await db.commit()
 
 
 async def _load_version(

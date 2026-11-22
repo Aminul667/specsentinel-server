@@ -79,8 +79,28 @@ async def delete_spec(spec_id: uuid.UUID, user: CurrentUserModelDep, db: DbSessi
 async def create_version(
     spec_id: uuid.UUID, data: SpecVersionCreate, user: CurrentUserModelDep, db: DbSession
 ) -> SpecVersionRead:
-    """Start a specification's next version (v1 first) as a draft, from its output dataset."""
+    """Create a specification's v1 as a draft, from its output dataset (setup step 1)."""
     return await service.create_version(db, user.id, spec_id, data)
+
+
+@router.post("/specs/{spec_id}/versions/next", status_code=201, response_model=SpecVersionRead)
+async def start_next_version(
+    spec_id: uuid.UUID, user: CurrentUserModelDep, db: DbSession
+) -> SpecVersionRead:
+    """Start the next version as a draft copy of the latest one, once that is approved."""
+    return await service.start_next_version(db, user.id, spec_id)
+
+
+@router.delete("/specs/{spec_id}/versions/{number}", status_code=204)
+async def delete_version(
+    spec_id: uuid.UUID,
+    number: Annotated[int, Path(ge=1)],
+    user: CurrentUserModelDep,
+    db: DbSession,
+) -> Response:
+    """Delete the latest version while it's a draft or has changes requested (owners only)."""
+    await service.delete_version(db, user.id, spec_id, number)
+    return Response(status_code=204)
 
 
 @router.get("/specs/{spec_id}/versions/{number}", response_model=SpecVersionRead)

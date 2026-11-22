@@ -5,10 +5,12 @@ import uuid
 from typing import Any
 
 import httpx
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.specs import service as specs_service
-from app.shared.enums import MemberRole
+from app.modules.specs.models import Spec, SpecVersion
+from app.shared.enums import MemberRole, SpecVersionStatus
 from tests.conftest import UserFactory, login
 from tests.modules.projects.test_projects import create_tree, signed_in
 
@@ -618,3 +620,85 @@ async def test_row_put_back_and_text_cell_limit(
     )
     response = await client.patch(f"{url}/rows/{row_id}", json={"values": {derivation: long_rich}})
     assert response.status_code == 200
+
+
+async def approve_latest(db: AsyncSession, spec_id: str, number: int) -> None:
+    """Stands in for the review workflow, which isn't built yet."""
+    await db.execute(
+        update(SpecVersion)
+        .where(SpecVersion.spec_id == uuid.UUID(spec_id), SpecVersion.number == number)
+        .values(status=SpecVersionStatus.APPROVED)
+    )
+    await db.execute(
+        update(Spec)
+        .where(Spec.id == uuid.UUID(spec_id))
+        .values(current_status=SpecVersionStatus.APPROVED)
+    )
+    await db.commit()
+
+
+async def test_next_version_copies_the_approved_one(
+    client: httpx.AsyncClient, db: AsyncSession, make_user: UserFactory
+) -> None:
+    await make_user("ann@example.com")
+    await login(client, "ann@example.com")
+    spec = (await create_tree(client))["ppk"]
+    url = f"/v1/specs/{spec['id']}/versions"
+    assert (await client.post(f"{url}/next")).status_code == 409  # nothing to copy yet
+    await client.post(url, json=OUTPUT)
+    await client.put(f"{url}/1/sources", json={"sources": SOURCES, "revision": 0})
+    await client.put(
+        f"{url}/1/columns", json={"columns": [{"name": "Variable"}], "columnsRevision": 0}
+    )
+    await client.post(f"{url}/1/rows", json={})
+    v1 = (await client.get(f"{url}/1")).json()
+    assert len(v1["rows"]) == 1
+
+    # Only once v1 is approved
+    assert (await client.post(f"{url}/next")).status_code == 409
+    await approve_latest(db, spec["id"], 1)
+
+    response = await client.post(f"{url}/next")
+    assert response.status_code == 201, response.text
+    v2 = response.json()
+    assert (v2["label"], v2["status"], v2["revision"]) == ("SPEC-1001-PPK-v2", "draft", 0)
+    for section in ("output", "sources", "columns", "rows"):
+        assert v2[section] == v1[section], section  # same ids too, so versions can be compared
+    # Step 1's create is for v1 only
+    assert (await client.post(url, json=OUTPUT)).status_code == 409
+    # One open draft at a time
+    assert (await client.post(f"{url}/next")).status_code == 409
+
+    # v1 is approved: never changed or deleted
+    assert (await client.delete(f"{url}/1")).status_code == 409
+
+    # Deleting the v2 draft makes the approved v1 current again
+    assert (await client.delete(f"{url}/2")).status_code == 204
+    detail = (await client.get(f"/v1/specs/{spec['id']}")).json()
+    assert (detail["currentVersion"], detail["currentStatus"]) == (1, "approved")
+    assert [v["number"] for v in detail["versions"]] == [1]
+    assert detail["newVersionBlocked"] is None
+
+
+async def test_only_owners_delete_drafts(
+    client: httpx.AsyncClient, db: AsyncSession, make_user: UserFactory
+) -> None:
+    await make_user("ann@example.com")
+    editor = await make_user("ed@example.com")
+    await login(client, "ann@example.com")
+    spec = (await create_tree(client))["ppk"]
+    url = f"/v1/specs/{spec['id']}/versions"
+    await client.post(url, json=OUTPUT)
+    await specs_service.add_member(
+        db, uuid.UUID(spec["id"]), editor.id, MemberRole.EDITOR, editor.id
+    )
+    await db.commit()
+
+    async with signed_in("ed@example.com") as ed:
+        assert (await ed.delete(f"{url}/1")).status_code == 403
+
+    # The only version: the specification goes back to having none
+    assert (await client.delete(f"{url}/1")).status_code == 204
+    detail = (await client.get(f"/v1/specs/{spec['id']}")).json()
+    assert (detail["currentVersion"], detail["versions"]) == (None, [])
+    assert (await client.post(url, json=OUTPUT)).json()["label"] == "SPEC-1001-PPK-v1"

@@ -72,7 +72,7 @@ class SpecRead(SpecSummary):
 
 
 class SpecVersionCreate(OutputDataset):
-    """Step 1: start a new version from its output dataset."""
+    """Setup step 1: create v1 from its output dataset."""
 
 
 class OutputUpdate(ApiModel):

@@ -136,7 +136,9 @@ erDiagram
 | `GET /v1/specs/recent` | Signed in | Recently updated specifications you can see (dashboard) |
 | `GET /v1/specs/{id}` | Can see it | Specification, its versions, study and project, your role |
 | `PATCH` / `DELETE /v1/specs/{id}` | edit / delete | Rename (custom name) or delete |
-| `POST /v1/specs/{id}/versions` | edit | Step 1: start the next version (v1 first) as a draft from its output dataset (B0) |
+| `POST /v1/specs/{id}/versions` | edit | Step 1: create **v1** as a draft from its output dataset (B0); 409 once the specification has versions |
+| `POST /v1/specs/{id}/versions/next` | edit | Start the next version as a draft **copy of the latest one**, once that is approved (B1) |
+| `DELETE /v1/specs/{id}/versions/{n}` | delete (owners) | Delete the **latest** version while it's a draft or has changes requested; the one before becomes current again (none: back to no version) |
 | `GET /v1/specs/{id}/versions/{n}` | Can see it | One version with its content (output, sources) |
 | `PUT /v1/specs/{id}/versions/{n}/output` | edit, draft only | Step 1 again: replace the output dataset; send the loaded `revision` (409 if someone saved since) |
 | `PUT /v1/specs/{id}/versions/{n}/sources` | edit, draft only | Step 2: replace the source datasets (at least one); same revision check |
@@ -206,27 +208,35 @@ Each step is saved as you go, so a half-finished setup is kept; the version page
 - Each step stays editable while the version is a draft (or has changes requested), with revision checks against overwriting someone else's save.
 - A new version can start only once the latest one is approved; the API says why when it can't (`newVersionBlocked`).
 
-The sections below are from the first proposal, kept as a starting point for the next discussion; not agreed yet.
+## B1. Version lifecycle (agreed)
 
-## B1. Version lifecycle
+A version number means a version that was released: rework during review doesn't create new numbers.
+
+- **One open version at a time.** v1 comes from the setup wizard; every later version starts with **New version** on the specification page, as a draft **copy of the latest approved version** (output, sources, columns, rows and texts, with the same ids, so versions can be compared). It's offered only when the latest version is approved.
+- **Whole numbers**: v1, v2, v3 (no minor versions).
+- **Changes requested** sends the **same version** back for fixing: it stays editable (like a draft), keeps the review comments, and is submitted again. No new number.
+- **Approved** versions are frozen forever: never edited or deleted.
+- **Deleting a draft**: owners can delete the latest version while it's a draft or has changes requested (e.g. a v2 started by mistake). The version before it becomes current again; deleting an unapproved v1 takes the specification back to not created yet. In review: not deletable (withdraw first, with the review workflow).
+- **Change note** (optional): written when submitting a version for review, shown in the versions table (`spec_versions.change_note`). Comes with the review workflow.
+- Built: the copy (`POST …/versions/next`) and deleting drafts. Still to come with the review workflow: submit, approve, request changes, the change note, and **Compare with vN**.
+
+The states, in line with the list above (who may submit and approve is settled with the review workflow):
+
+### States
 
 ```
-            edit (autosave)            submit                 approve
-  ┌────────┐ ───────────────► ┌───────┐ ─────► ┌───────────┐ ──────► ┌──────────┐
-  │ (new)  │                  │ draft │        │ in_review │         │ approved │
-  └────────┘                  └───────┘        └───────────┘         └──────────┘
-                                  ▲                  │ request changes      │
-                                  │                  ▼                      │ edit again
-                                  │         ┌───────────────────┐           │
-                                  └─────────│ changes_requested │◄──────────┘ (new draft = v+1)
-                                  new draft └───────────────────┘
+  v1 draft ──submit──► v1 in_review ──approve──► v1 approved (frozen)
+     ▲                      │                         │
+     └── request changes ───┘                         │ New version
+         (changes_requested: same version, editable)  ▼
+                                               v2 draft (copy of v1) ──► …
 ```
 
 - **draft**: editable by owner and editors. Saved continuously (autosave); no new version per save.
 - **in_review**: frozen. Reviewers comment and give a verdict (approve / request changes).
 - **approved**: frozen for good. Programmers build from it.
-- **changes_requested**: frozen; the owner or an editor starts the next draft from it.
-- Editing after `approved` or `changes_requested` creates a **new draft version (v+1)** copied from the latest version. Old versions are never modified, so any two can be compared.
+- **changes_requested**: back to editable (same version), then submitted again.
+- Editing after `approved` means starting a **new draft version (v+1)** copied from it. Approved versions are never modified, so any two can be compared.
 
 These states use the existing status colours: Draft (slate), In review (amber), Approved (green), Changes requested (red).
 
