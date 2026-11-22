@@ -71,6 +71,7 @@ Run `uv run poe check` before considering work done. **After adding, moving or r
 
 ## Conventions
 
+- **Commit every change, on the current branch.** When a change is finished and its checks pass, commit it in the repo it belongs to: backend changes in this repo (specsentinel-server), frontend changes in specsentinel-client; a change touching both gets one commit in each. Commit to whatever branch is checked out: never create, switch or merge branches (the user makes their own) and never push unless asked. Stage only the files of that change, never `.env*` files.
 - **Remove what a change makes unnecessary.** When an approach or feature changes, delete the code it no longer needs in the same change: unused components, helpers, constants, schemas, API fields and endpoints, tests, docs, and dummy or placeholder code. Search for the old names before finishing; stored data that loses a field gets a migration. Leftovers are a bug, not a cleanup for later.
 - **No duplicate code: make it reusable.** When markup, styling (long class strings), logic or structure would appear a second time, extract a reusable component, hook or helper and use it everywhere (client: `src/components/shared/` when used across features, the feature's `components/` within one; server: a shared function or module). Look for an existing one before writing new code.
 
