@@ -79,6 +79,20 @@ def _samples(to: str) -> list[OutgoingEmail]:
         ),
         OutgoingEmail(
             to=to,
+            subject=f"Ann asked you to review SPEC-1001-PPK-v2 on {settings.APP_NAME}",
+            template_name="review_invitation",
+            context={
+                "submitter": "Ann",
+                "label": "SPEC-1001-PPK-v2",
+                "change_note": "Adds WT; fixes the EVID derivation for dosing records.",
+                "email": to,
+                "link": frontend_link("/invitations/preview-token"),
+                "expires_hours": settings.INVITATION_EXPIRE_HOURS,
+            },
+            text="Preview of the review invitation email.",
+        ),
+        OutgoingEmail(
+            to=to,
             subject="Ben requested changes to SPEC-1001-PPK-v2",
             template_name="review_decided",
             context={

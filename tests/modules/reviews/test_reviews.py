@@ -15,6 +15,7 @@ from tests.conftest import UserFactory, login
 from tests.modules.exports.test_exports import make_version
 from tests.modules.projects.test_projects import create_tree, signed_in
 from tests.modules.projects.test_spec_versions import OUTPUT
+from tests.modules.sharing.test_sharing import invitation_token
 
 
 async def team(
@@ -175,3 +176,62 @@ async def test_exports_name_the_approver(
     details = {row[0]: row[1] for row in book["Specification"].iter_rows(values_only=True)}
     assert str(details["Approved"]).endswith("by Rev")
     assert "DRAFT: not approved" not in details  # no marker once approved
+
+
+async def test_invite_reviewers_by_email(
+    client: httpx.AsyncClient,
+    db: AsyncSession,
+    make_user: UserFactory,
+    outbox: list[OutgoingEmail],
+) -> None:
+    spec, _ids = await team(client, db, make_user)
+    url = f"/v1/specs/{spec['id']}/versions/1"
+    # A new address, a viewer (the owner makes them a reviewer) and someone who already can
+    emails = ["New@example.com", "vic@example.com", "rev@example.com"]
+    response = await client.post(
+        f"{url}/submit", json={"inviteEmails": emails, "changeNote": "First version"}
+    )
+    assert response.status_code == 200, response.text
+    [review] = response.json()["reviews"]
+    assert [r["name"] for r in review["reviewers"]] == ["Rev", "Vic"]
+    assert review["invited"] == ["new@example.com"]
+    sent = sorted((email.template_name, email.to) for email in outbox)
+    assert sent == [
+        ("review_invitation", "new@example.com"),
+        ("review_requested", "rev@example.com"),
+        ("review_requested", "vic@example.com"),
+    ]
+    token = invitation_token(next(e for e in outbox if e.template_name == "review_invitation"))
+
+    # Accepting makes them a reviewer of the specification and of the open review
+    await make_user("new@example.com", name="Nia")
+    async with signed_in("new@example.com") as nia:
+        accepted = (await nia.post(f"/v1/invitations/token/{token}/accept")).json()
+        assert accepted["path"] == f"/specs/{spec['id']}/versions/1"
+        version = (await nia.get(url)).json()
+        assert "review" in version["permissions"]
+        [review] = version["reviews"]
+        assert [r["name"] for r in review["reviewers"]] == ["Nia", "Rev", "Vic"]
+        assert review["invited"] == []
+        response = await nia.post(f"{url}/decision", json={"decision": "approve"})
+        assert response.json()["status"] == "approved"
+
+
+async def test_who_can_be_invited_to_review(
+    client: httpx.AsyncClient, db: AsyncSession, make_user: UserFactory
+) -> None:
+    spec, _ids = await team(client, db, make_user)
+    url = f"/v1/specs/{spec['id']}/versions/1/submit"
+    async with signed_in("ed@example.com") as ed:
+        # Not yourself; and an editor can't make a viewer a reviewer
+        for email in ("ed@example.com", "vic@example.com"):
+            response = await ed.post(url, json={"inviteEmails": [email]})
+            assert response.status_code == 422, email
+        assert "Ask an owner" in response.json()["message"]
+        # But an editor can invite someone new as a reviewer of this specification
+        response = await ed.post(url, json={"inviteEmails": ["new@example.com"]})
+        assert response.json()["reviews"][0]["invited"] == ["new@example.com"]
+    members = (await client.get(f"/v1/specs/{spec['id']}/members")).json()
+    assert [(i["email"], i["role"]) for i in members["invitations"]] == [
+        ("new@example.com", "reviewer")
+    ]

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_components.html" as ui %}
+
+{% block title %}Review {{ label }}{% endblock %}
+{% block preheader %}{{ submitter }} invited you to review {{ label }} on {{ app_name }}.{% endblock %}
+{% block eyebrow %}Review requested{% endblock %}
+{% block headline %}{{ submitter }} asked you to review {{ label }}{% endblock %}
+
+{% block content %}
+<p style="margin:0 0 24px;">{{ submitter }} submitted <strong>{{ label }}</strong> for review on {{ app_name }} and invited you as a reviewer. Accept the invitation to open it, then approve it or request changes. If you don't have an account yet, you can create one with this email address.</p>
+
+{% if change_note %}
+{% call ui.tip("What changed") %}{{ change_note }}{% endcall %}
+{% endif %}
+
+{{ ui.button(link, "Accept and review") }}
+
+{% call ui.tip("Note") %}This invitation is for {{ email }} only and expires in {{ expires_hours }} hours. Accepting it gives you Reviewer access to this specification only.{% endcall %}
+
+{{ ui.link_fallback(link) }}
+{% endblock %}
+
+{% block footer_reason %}You're receiving this because {{ submitter }} invited {{ email }} to review a specification on {{ app_name }}. If you weren't expecting it, ignore this email.{% endblock %}

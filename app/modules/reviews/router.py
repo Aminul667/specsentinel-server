@@ -1,9 +1,10 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, Path, Request
 
 from app.api.deps import CurrentUserModelDep, DbSession
+from app.core.rate_limit import SHARE_INVITE_LIMIT, limiter
 from app.modules.notifications.service import NotifierDep
 from app.modules.reviews import service
 from app.modules.reviews.schemas import ReviewDecision, ReviewerCandidate, ReviewSubmit
@@ -24,7 +25,9 @@ async def list_reviewers(
 
 
 @router.post("/specs/{spec_id}/versions/{number}/submit", response_model=SpecVersionRead)
+@limiter.limit(SHARE_INVITE_LIMIT)
 async def submit_for_review(
+    request: Request,
     spec_id: uuid.UUID,
     number: VersionNumber,
     data: ReviewSubmit,
@@ -32,7 +35,11 @@ async def submit_for_review(
     db: DbSession,
     notifier: NotifierDep,
 ) -> SpecVersionRead:
-    """Submit a version for review to the reviewers picked (emailed); read-only meanwhile."""
+    """Submit a version for review to reviewers picked or invited by email; read-only meanwhile.
+
+    Invited addresses get a Reviewer invitation to the specification and join the review
+    when they accept it.
+    """
     return await service.submit(db, user, spec_id, number, data, notifier)
 
 

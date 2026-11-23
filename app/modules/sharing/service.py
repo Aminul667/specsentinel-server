@@ -19,6 +19,7 @@ from app.modules import access
 from app.modules.auth.permissions import ROLE_RANK, Permission
 from app.modules.notifications.service import Notifier
 from app.modules.projects.models import Project, ProjectMember
+from app.modules.reviews.queries import claim_invited_reviews
 from app.modules.sharing.models import Invitation
 from app.modules.sharing.schemas import (
     InvitationAccepted,
@@ -104,6 +105,28 @@ async def _member(
 ) -> Any:
     model, column = _MEMBERS[scope]
     return await db.scalar(select(model).where(column == scope_id, model.user_id == user_id))
+
+
+async def grant(
+    db: AsyncSession,
+    scope: ShareScope,
+    scope_id: uuid.UUID,
+    user_id: uuid.UUID,
+    role: MemberRole,
+    added_by_id: uuid.UUID | None,
+) -> None:
+    """Give someone this role here, or raise theirs to it; never lowers a role. No commit."""
+    member = await _member(db, scope, scope_id, user_id)
+    if member is None:
+        model, _column = _MEMBERS[scope]
+        key = {
+            ShareScope.PROJECT: "project_id",
+            ShareScope.STUDY: "study_id",
+            ShareScope.SPEC: "spec_id",
+        }[scope]
+        db.add(model(**{key: scope_id}, user_id=user_id, role=role, added_by_id=added_by_id))
+    elif ROLE_RANK[role] > ROLE_RANK[member.role]:
+        member.role = role
 
 
 async def _owner_count(db: AsyncSession, scope: ShareScope, scope_id: uuid.UUID) -> int:
@@ -234,6 +257,43 @@ async def remove_member(
 # --- Invitations -------------------------------------------------------------------------
 
 
+async def issue_invitation(
+    db: AsyncSession,
+    inviter_id: uuid.UUID,
+    scope: ShareScope,
+    scope_id: uuid.UUID,
+    email: str,
+    role: MemberRole,
+    *,
+    keep_higher_role: bool = False,
+) -> tuple[Invitation, str]:
+    """Create the invitation, or renew the open one for this address (new link and expiry,
+    and `role`, unless `keep_higher_role` and it already offers more).
+
+    No access check, no commit and no email: callers do those. Returns the link's token.
+    """
+    invitation = await db.scalar(
+        select(Invitation).where(
+            Invitation.scope == scope,
+            Invitation.scope_id == scope_id,
+            Invitation.email == email,
+            Invitation.accepted_at.is_(None),
+            Invitation.revoked_at.is_(None),
+        )
+    )
+    token = generate_one_time_token()
+    if invitation is None:
+        invitation = Invitation(scope=scope, scope_id=scope_id, email=email)
+        db.add(invitation)
+    if not (keep_higher_role and invitation.role and ROLE_RANK[invitation.role] > ROLE_RANK[role]):
+        invitation.role = role
+    invitation.token_hash = hash_one_time_token(token)
+    invitation.invited_by_id = inviter_id
+    invitation.expires_at = datetime.now(UTC) + timedelta(hours=settings.INVITATION_EXPIRE_HOURS)
+    await db.flush()
+    return invitation, token
+
+
 async def invite(
     db: AsyncSession,
     inviter: User,
@@ -257,24 +317,7 @@ async def invite(
     if already is not None:
         raise AppError(409, f"{email} already has access to {place.label}.")
 
-    invitation = await db.scalar(
-        select(Invitation).where(
-            Invitation.scope == scope,
-            Invitation.scope_id == place.id,
-            Invitation.email == email,
-            Invitation.accepted_at.is_(None),
-            Invitation.revoked_at.is_(None),
-        )
-    )
-    token = generate_one_time_token()
-    expires_at = datetime.now(UTC) + timedelta(hours=settings.INVITATION_EXPIRE_HOURS)
-    if invitation is None:
-        invitation = Invitation(scope=scope, scope_id=place.id, email=email)
-        db.add(invitation)
-    invitation.role = data.role
-    invitation.token_hash = hash_one_time_token(token)
-    invitation.invited_by_id = inviter.id
-    invitation.expires_at = expires_at
+    invitation, token = await issue_invitation(db, inviter.id, scope, place.id, email, data.role)
     await db.commit()
     await db.refresh(invitation)
 
@@ -365,25 +408,18 @@ async def accept(db: AsyncSession, user: User, token: str) -> InvitationAccepted
             code="email_not_verified",
         )
 
-    member = await _member(db, invitation.scope, invitation.scope_id, user.id)
-    if member is None:
-        model, _column = _MEMBERS[invitation.scope]
-        key = {
-            ShareScope.PROJECT: "project_id",
-            ShareScope.STUDY: "study_id",
-            ShareScope.SPEC: "spec_id",
-        }[invitation.scope]
-        db.add(
-            model(
-                **{key: invitation.scope_id},
-                user_id=user.id,
-                role=invitation.role,
-                added_by_id=invitation.invited_by_id,
-            )
-        )
-    elif ROLE_RANK[invitation.role] > ROLE_RANK[member.role]:
-        member.role = invitation.role  # never lowers a role someone already has
+    await grant(
+        db,
+        invitation.scope,
+        invitation.scope_id,
+        user.id,
+        invitation.role,
+        invitation.invited_by_id,
+    )
     invitation.accepted_at = datetime.now(UTC)
     invitation.accepted_by_id = user.id
+    review_path = await claim_invited_reviews(db, invitation.id, user.id)
     await db.commit()
-    return InvitationAccepted(scope=invitation.scope, scope_id=invitation.scope_id, label=label)
+    return InvitationAccepted(
+        scope=invitation.scope, scope_id=invitation.scope_id, label=label, path=review_path
+    )

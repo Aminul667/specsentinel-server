@@ -8,32 +8,23 @@ from app.core.exceptions.app_error import AppError
 from app.modules import access
 from app.modules.auth.permissions import Permission, member_permissions
 from app.modules.notifications.service import Notifier
-from app.modules.reviews.models import SpecReview, SpecReviewReviewer
-from app.modules.reviews.queries import people
+from app.modules.reviews.models import SpecReview, SpecReviewInvitee, SpecReviewReviewer
+from app.modules.reviews.queries import people, version_path
 from app.modules.reviews.schemas import Decision, ReviewDecision, ReviewerCandidate, ReviewSubmit
+from app.modules.sharing.service import grant, issue_invitation
 from app.modules.specs.content import read_content
 from app.modules.specs.models import Spec, SpecVersion, spec_identifier, version_label
 from app.modules.specs.schemas import SpecVersionRead
 from app.modules.specs.service import EDITABLE_STATUSES, STATUS_PHRASES, load_version, read_version
-from app.modules.studies.models import Study
 from app.modules.users.models import User
-from app.shared.enums import MemberRole, ReviewOutcome, SpecVersionStatus
+from app.modules.users.service import normalize_email
+from app.shared.enums import MemberRole, ReviewOutcome, ShareScope, SpecVersionStatus
 
 
-def _version_path(spec_id: uuid.UUID, number: int) -> str:
-    return f"/specs/{spec_id}/versions/{number}"
-
-
-async def _candidates(
-    db: AsyncSession, spec: Spec, user_id: uuid.UUID
-) -> dict[uuid.UUID, MemberRole]:
-    """Who may review this specification (review permission on it), except `user_id`."""
-    study = await db.get(Study, spec.study_id)
-    if study is None:
-        raise AppError(404, "Specification not found.")
-    roles = await access.spec_people(db, spec, study)
+def _can_review(roles: dict[uuid.UUID, MemberRole], user_id: uuid.UUID) -> set[uuid.UUID]:
+    """Of everyone with a role on the specification, who may review it (never `user_id`)."""
     return {
-        person: role
+        person
         for person, role in roles.items()
         if person != user_id and Permission.REVIEW in member_permissions(role)
     }
@@ -42,10 +33,10 @@ async def _candidates(
 async def list_reviewers(
     db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID
 ) -> list[ReviewerCandidate]:
-    spec, _study, _project, spec_access = await access.get_spec(db, user_id, spec_id)
+    spec, study, _project, spec_access = await access.get_spec(db, user_id, spec_id)
     spec_access.require(Permission.EDIT, "submit this specification for review")
-    roles = await _candidates(db, spec, user_id)
-    found = await people(db, set(roles))
+    roles = await access.spec_people(db, spec, study)
+    found = await people(db, _can_review(roles, user_id))
     return sorted(
         (
             ReviewerCandidate(**person.model_dump(), role=roles[person.user_id])
@@ -91,12 +82,32 @@ async def submit(
             409, f"Finish setting up {label} first: sources, columns and at least one row."
         )
     picked = set(data.reviewer_ids)
-    candidates = await _candidates(db, spec, user.id)
-    if not picked <= set(candidates):
+    roles = await access.spec_people(db, spec, study)
+    candidates = _can_review(roles, user.id)
+    if not picked <= candidates:
         raise AppError(
             422,
             "Pick reviewers who can review this specification. You can't review your own.",
         )
+    to_invite: list[str] = []
+    for email in dict.fromkeys(normalize_email(address) for address in data.invite_emails):
+        if email == normalize_email(user.email):
+            raise AppError(422, "You can't review your own work: invite someone else.")
+        account = await db.scalar(select(User.id).where(User.email == email))
+        if account is None or account not in roles:
+            to_invite.append(email)  # no account, or no access yet: invite them
+        elif account in candidates:
+            picked.add(account)
+        elif spec_access.can(Permission.SHARE):
+            # They can only view it: make them a reviewer of this specification
+            await grant(db, ShareScope.SPEC, spec.id, account, MemberRole.REVIEWER, user.id)
+            picked.add(account)
+        else:
+            raise AppError(
+                422,
+                f"{email} can only view {spec_identifier(study.number, spec.dataset_type)}. "
+                "Ask an owner to make them a reviewer.",
+            )
 
     review = SpecReview(
         version_id=version.id, submitted_by_id=user.id, change_note=data.change_note
@@ -104,6 +115,19 @@ async def submit(
     db.add(review)
     await db.flush()
     db.add_all(SpecReviewReviewer(review_id=review.id, user_id=user_id) for user_id in picked)
+    invitations: list[tuple[str, str]] = []
+    for email in to_invite:
+        invitation, token = await issue_invitation(
+            db,
+            user.id,
+            ShareScope.SPEC,
+            spec.id,
+            email,
+            MemberRole.REVIEWER,
+            keep_higher_role=True,
+        )
+        db.add(SpecReviewInvitee(review_id=review.id, invitation_id=invitation.id))
+        invitations.append((email, token))
     if data.change_note:
         version.change_note = data.change_note
     _set_status(spec, version, SpecVersionStatus.IN_REVIEW)
@@ -116,7 +140,11 @@ async def submit(
             submitter=user.name,
             label=label,
             change_note=data.change_note,
-            path=_version_path(spec.id, number),
+            path=version_path(spec.id, number),
+        )
+    for email, token in invitations:
+        notifier.review_invitation_email(
+            to=email, submitter=user.name, label=label, change_note=data.change_note, token=token
         )
     return await read_version(db, user.id, spec.id, number)
 
@@ -181,6 +209,6 @@ async def decide(
             label=version_label(spec_identifier(study.number, spec.dataset_type), number),
             approved=approved,
             comment=data.comment,
-            path=_version_path(spec.id, number),
+            path=version_path(spec.id, number),
         )
     return await read_version(db, user.id, spec.id, number)

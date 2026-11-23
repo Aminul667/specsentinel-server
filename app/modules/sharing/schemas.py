@@ -85,3 +85,6 @@ class InvitationAccepted(ApiModel):
     scope: ShareScope
     scope_id: uuid.UUID
     label: str
+    # Where to go next when there's more to it than the place itself: the version a
+    # reviewer was invited to review (app path, e.g. /specs/{id}/versions/2)
+    path: str | None = None

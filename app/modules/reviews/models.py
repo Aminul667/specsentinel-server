@@ -53,3 +53,19 @@ class SpecReviewReviewer(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
+
+
+class SpecReviewInvitee(Base):
+    """A reviewer the submitter invited by email, who hasn't accepted the invitation yet.
+
+    Accepting it turns the row into a SpecReviewReviewer (see `queries.claim_invited_reviews`).
+    """
+
+    __tablename__ = "spec_review_invitees"
+
+    review_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("spec_reviews.id", ondelete="CASCADE"), primary_key=True
+    )
+    invitation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("invitations.id", ondelete="CASCADE"), primary_key=True, index=True
+    )

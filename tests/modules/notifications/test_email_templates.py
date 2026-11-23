@@ -39,6 +39,14 @@ SAMPLES = {
         "change_note": "Adds WT",
         "link": "http://frontend.test/specs/s1/versions/2",
     },
+    "review_invitation": {
+        "submitter": "Ann",
+        "label": "SPEC-1001-PPK-v2",
+        "change_note": "Adds WT",
+        "email": "ben@example.com",
+        "link": "http://frontend.test/invitations/abc",
+        "expires_hours": 72,
+    },
     "review_decided": {
         "name": "Ann",
         "reviewer": "Ben",

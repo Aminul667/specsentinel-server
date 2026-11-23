@@ -82,6 +82,33 @@ class Notifier:
             )
         )
 
+    def review_invitation_email(
+        self, *, to: str, submitter: str, label: str, change_note: str | None, token: str
+    ) -> None:
+        """A review request to someone without access yet: accepting the invitation (a
+        reviewer on this specification) opens the version to review."""
+        link = frontend_link(f"/invitations/{token}")
+        hours = settings.INVITATION_EXPIRE_HOURS
+        note = f"\n\nWhat changed: {change_note}" if change_note else ""
+        self._queue(
+            OutgoingEmail(
+                to=to,
+                subject=f"{submitter} asked you to review {label} on {settings.APP_NAME}",
+                template_name="review_invitation",
+                context={
+                    "submitter": submitter,
+                    "label": label,
+                    "change_note": change_note,
+                    "email": to,
+                    "link": link,
+                    "expires_hours": hours,
+                },
+                text=f"{submitter} submitted {label} for review on {settings.APP_NAME} and "
+                f"invited you as a reviewer.\n\nAccept the invitation and review it: {link}"
+                f"{note}\n\nIt is for {to} only and expires in {hours} hours.",
+            )
+        )
+
     def review_requested_email(
         self,
         *,
