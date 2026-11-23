@@ -252,6 +252,17 @@ These states use the existing status colours: Draft (slate), In review (amber), 
 - **History**: each submission is a `spec_reviews` row (submitter, change note, picked reviewers in `spec_review_reviewers`, outcome, who decided, when, comment); a version's reviews come with it (`reviews`, oldest first) and the version page shows them as a timeline.
 - **Phase 2** (to discuss): comments on rows and cells, as threads that can be resolved.
 
+## B1c. Comments on the table (agreed and built)
+
+- **Where**: on a **cell** or on a **whole row** (the "#" cell). The version's general review comment stays on the decision (B1b).
+- **Threads**: a comment starts a thread; replies are a flat list under it. Each comment shows its author and time. **Authors can edit their own** comments while the thread is open; an edited comment shows as edited. (No deleting; **@mentions with email later**.)
+- **Who**: anyone with **comment** permission (reviewers, editors, owners) starts, replies, **resolves** and **reopens**; viewers read. Resolved threads take no replies until reopened.
+- **When**: in any state except **approved**: an approved version's comments are kept as a record (its `permissions` lose `comment`).
+- **With the review**: open threads **don't block approval**; the reviewer is only warned ("3 open comments, approve anyway?"). **Request changes** needs a general comment **or** at least one open thread.
+- **Across versions**: threads belong to the version they were written on. **A new version starts without any** (no carry-over); the earlier version keeps its own. A row deleted later leaves its threads, shown as "deleted row".
+- **API** (`comments` tag): `GET/POST /specs/{id}/versions/{n}/threads`, `POST …/threads/{t}/comments` (reply), `PATCH …/threads/{t}/comments/{c}` (edit), `POST …/threads/{t}/resolve` and `…/reopen`. Tables `spec_comment_threads` (version, row id, column id or none, resolved) and `spec_comments`.
+- **Screens**: on the version page, a marker with the count of open threads on each commented cell and "#" cell, and a comment button on hover; a side panel with the selected cell's threads, or all threads filtered (open, resolved, all).
+
 ## B1a. Export (agreed and built)
 
 `GET /v1/specs/{id}/versions/{n}/export?format=xlsx|docx` (export permission: viewer and up; 60 per hour per client) returns one version as a file named after it (`SPEC-1001-PPK-v2.xlsx`). Built on the server ([app/modules/exports/](../../app/modules/exports/)): `document.py` turns a version into a format-neutral `ExportDocument`; `excel.py` and `word.py` write it. Every export is recorded in `spec_exports` (who, which version, which format, when).

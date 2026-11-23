@@ -285,6 +285,8 @@ async def _version_read(
     permissions = member_permissions(role)
     if version.status not in EDITABLE_STATUSES:
         permissions = [p for p in permissions if p != Permission.EDIT]
+    if version.status == SpecVersionStatus.APPROVED:
+        permissions = [p for p in permissions if p != Permission.COMMENT]
     return SpecVersionRead.model_validate(
         {
             **_version_fields(version, identifier, creator),

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions.app_error import AppError
 from app.modules import access
 from app.modules.auth.permissions import Permission, member_permissions
+from app.modules.comments.service import open_thread_count
 from app.modules.notifications.service import Notifier
 from app.modules.reviews.models import SpecReview, SpecReviewInvitee, SpecReviewReviewer
 from app.modules.reviews.queries import people, version_path
@@ -188,6 +189,10 @@ async def decide(
         raise AppError(403, "Only the reviewers asked for this review can decide it.")
 
     approved = data.decision == Decision.APPROVE
+    if not approved and not data.comment and await open_thread_count(db, version.id) == 0:
+        raise AppError(
+            422, "Say what needs to change: in a comment here, or in comments on the table."
+        )
     review.outcome = ReviewOutcome.APPROVED if approved else ReviewOutcome.CHANGES_REQUESTED
     review.decided_by_id = user.id
     review.decided_at = datetime.now(UTC)

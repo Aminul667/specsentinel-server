@@ -70,10 +70,5 @@ class Decision(StrEnum):
 
 class ReviewDecision(ApiModel):
     decision: Decision
-    comment: OptionalLongText = None  # required when requesting changes
-
-    @model_validator(mode="after")
-    def _changes_need_a_comment(self) -> Self:
-        if self.decision == Decision.REQUEST_CHANGES and not self.comment:
-            raise ValueError("Say what needs to change.")
-        return self
+    # Requesting changes needs this or an open comment thread on the table
+    comment: OptionalLongText = None
