@@ -261,7 +261,7 @@ These states use the existing status colours: Draft (slate), In review (amber), 
 - **With the review**: open threads **don't block approval**; the reviewer is only warned ("3 open comments, approve anyway?"). **Request changes** needs a general comment **or** at least one open thread.
 - **Across versions**: threads belong to the version they were written on. **A new version starts without any** (no carry-over); the earlier version keeps its own. A row deleted later leaves its threads, shown as "deleted row".
 - **API** (`comments` tag): `GET/POST /specs/{id}/versions/{n}/threads`, `POST …/threads/{t}/comments` (reply), `PATCH …/threads/{t}/comments/{c}` (edit), `POST …/threads/{t}/resolve` and `…/reopen`. Tables `spec_comment_threads` (version, row id, column id or none, resolved) and `spec_comments`.
-- **Screens**: on the version page, a marker with the count of open threads on each commented cell and "#" cell, and a comment button on hover; a side panel with the selected cell's threads, or all threads filtered (open, resolved, all).
+- **Screens**: on the version page and in the table editor (step 3), a marker with the count of open threads on each commented cell and "#" cell, and a comment button on a cell on hover (in the editor, a row's comments start from its menu, "Comment on row", since hovering "#" shows its actions); a side panel with the selected cell's threads, or all threads filtered (open, resolved, all), opened from a Comments button with the open count.
 
 ## B1a. Export (agreed and built)
 
