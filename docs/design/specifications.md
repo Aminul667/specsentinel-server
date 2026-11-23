@@ -50,7 +50,7 @@ People are added at one of three levels; each level gives a role (owner, editor,
 
 - A person's **effective role** on anything is the **highest** role that applies (project, study or specification level). Workspace owners and admins are owners of every project in the workspace.
 - Someone who sees a project or study only through access to something inside it has no role on it (`myRole: null`). Its `innerAccess` gives their highest role inside and where (`{role: "reviewer", places: ["SPEC-1001-PPK"]}`); the UI shows that role, with a note on hover saying it applies there only.
-- What each role may do comes from `MEMBER_ROLE_PERMISSIONS` (view, export, comment, review, edit, share, approve, delete).
+- What each role may do comes from `MEMBER_ROLE_PERMISSIONS` (view, export, comment, review, edit, share, delete). Approving is part of **review**: there's no separate approve permission.
 - Anything you can't see answers **404** (never 403), so it looks like it doesn't exist. Things you can see but not change answer **403** with the reason.
 - The creator becomes **owner** of what they create.
 
@@ -217,10 +217,10 @@ A version number means a version that was released: rework during review doesn't
 - **Changes requested** sends the **same version** back for fixing: it stays editable (like a draft), keeps the review comments, and is submitted again. No new number.
 - **Approved** versions are frozen forever: never edited or deleted.
 - **Deleting a draft**: owners can delete the latest version while it's a draft or has changes requested (e.g. a v2 started by mistake). The version before it becomes current again; deleting an unapproved v1 takes the specification back to not created yet. In review: not deletable (withdraw first, with the review workflow).
-- **Change note** (optional): written when submitting a version for review, shown in the versions table (`spec_versions.change_note`). Comes with the review workflow.
-- Built: the copy (`POST …/versions/next`) and deleting drafts. Still to come with the review workflow: submit, approve, request changes, the change note, and **Compare with vN**.
+- **Change note** (optional): written when submitting a version for review, shown in the versions table (`spec_versions.change_note`, from the latest submission that had one).
+- Built: the copy (`POST …/versions/next`), deleting drafts and the review workflow (B1b). Still to come: **Compare with vN**.
 
-The states, in line with the list above (who may submit and approve is settled with the review workflow):
+The states, in line with the list above and B1b:
 
 ### States
 
@@ -233,12 +233,23 @@ The states, in line with the list above (who may submit and approve is settled w
 ```
 
 - **draft**: editable by owner and editors. Saved continuously (autosave); no new version per save.
-- **in_review**: frozen. Reviewers comment and give a verdict (approve / request changes).
+- **in_review**: frozen. A picked reviewer approves or requests changes (B1b).
 - **approved**: frozen for good. Programmers build from it.
 - **changes_requested**: back to editable (same version), then submitted again.
 - Editing after `approved` means starting a **new draft version (v+1)** copied from it. Approved versions are never modified, so any two can be compared.
 
 These states use the existing status colours: Draft (slate), In review (amber), Approved (green), Changes requested (red).
+
+## B1b. Review (agreed and built, phase 1)
+
+- **Submit for review** (owners and editors; `POST …/versions/{n}/submit`): once setup is finished (sources, columns, at least one row). The submitter **picks the reviewers** (`GET /specs/{id}/reviewers`: everyone with **review permission on that specification**, through the specification, its study or its project, i.e. reviewers, editors and owners there; **never the submitter**) and may write a **change note**. Each picked reviewer gets an email. The version is **In review** and read-only.
+- **Decision** (`POST …/decision`, `approve` or `request_changes`): **only the picked reviewers**, never the submitter; **the first decision settles the review**. Approving takes an optional comment, requesting changes a required one. The submitter gets an email.
+  - **Approved**: frozen for good; **New version** becomes available; exports show "Approved: date by name" and lose the "not approved" marker.
+  - **Changes requested**: the **same version** is editable again; it's submitted again when fixed (the earlier comments stay in its history).
+- **Withdraw** (`POST …/withdraw`): its submitter or an owner takes it back from review; it's a draft again.
+- **No signature** for now: approving is one click (re-entering the password may come later).
+- **History**: each submission is a `spec_reviews` row (submitter, change note, picked reviewers in `spec_review_reviewers`, outcome, who decided, when, comment); a version's reviews come with it (`reviews`, oldest first) and the version page shows them as a timeline.
+- **Phase 2** (to discuss): comments on rows and cells, as threads that can be resolved.
 
 ## B1a. Export (agreed and built)
 

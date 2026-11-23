@@ -64,6 +64,33 @@ def _samples(to: str) -> list[OutgoingEmail]:
             },
             text="Preview of the invitation email.",
         ),
+        OutgoingEmail(
+            to=to,
+            subject="Ann asked you to review SPEC-1001-PPK-v2",
+            template_name="review_requested",
+            context={
+                "name": "Ben",
+                "submitter": "Ann",
+                "label": "SPEC-1001-PPK-v2",
+                "change_note": "Adds WT; fixes the EVID derivation for dosing records.",
+                "link": frontend_link("/specs/preview/versions/2"),
+            },
+            text="Preview of the review request email.",
+        ),
+        OutgoingEmail(
+            to=to,
+            subject="Ben requested changes to SPEC-1001-PPK-v2",
+            template_name="review_decided",
+            context={
+                "name": "Ann",
+                "reviewer": "Ben",
+                "label": "SPEC-1001-PPK-v2",
+                "approved": False,
+                "comment": "EVID should be 1 for every dosing record.",
+                "link": frontend_link("/specs/preview/versions/2"),
+            },
+            text="Preview of the review decision email.",
+        ),
     ]
 
 

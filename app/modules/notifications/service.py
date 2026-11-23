@@ -82,6 +82,66 @@ class Notifier:
             )
         )
 
+    def review_requested_email(
+        self,
+        *,
+        to: str,
+        name: str,
+        submitter: str,
+        label: str,
+        change_note: str | None,
+        path: str,
+    ) -> None:
+        link = frontend_link(path)
+        note = f"\n\nWhat changed: {change_note}" if change_note else ""
+        self._queue(
+            OutgoingEmail(
+                to=to,
+                subject=f"{submitter} asked you to review {label}",
+                template_name="review_requested",
+                context={
+                    "name": name,
+                    "submitter": submitter,
+                    "label": label,
+                    "change_note": change_note,
+                    "link": link,
+                },
+                text=f"Hi {name},\n\n{submitter} submitted {label} for review and picked you "
+                f"as a reviewer. Approve it or request changes: {link}{note}",
+            )
+        )
+
+    def review_decided_email(
+        self,
+        *,
+        to: str,
+        name: str,
+        reviewer: str,
+        label: str,
+        approved: bool,
+        comment: str | None,
+        path: str,
+    ) -> None:
+        link = frontend_link(path)
+        verb = "approved" if approved else "requested changes to"
+        remark = f"\n\n{reviewer}'s comment: {comment}" if comment else ""
+        self._queue(
+            OutgoingEmail(
+                to=to,
+                subject=f"{reviewer} {verb} {label}",
+                template_name="review_decided",
+                context={
+                    "name": name,
+                    "reviewer": reviewer,
+                    "label": label,
+                    "approved": approved,
+                    "comment": comment,
+                    "link": link,
+                },
+                text=f"Hi {name},\n\n{reviewer} {verb} {label}: {link}{remark}",
+            )
+        )
+
     def account_exists_email(self, *, to: str, name: str) -> None:
         login_link = frontend_link("/login")
         reset_link = frontend_link("/forgot-password")

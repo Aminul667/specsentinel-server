@@ -12,6 +12,7 @@ from app.modules import access
 from app.modules.auth.permissions import Permission, member_permissions
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import ProjectRef
+from app.modules.reviews.queries import version_reviews
 from app.modules.specs.content import (
     CONTENT_SCHEMA_VERSION,
     MAX_ROWS,
@@ -107,6 +108,7 @@ def _version_fields(
         "column_count": len(content.columns) if content else 0,
         "row_count": len(content.rows) if content else 0,
         "created_by": creator,
+        "change_note": version.change_note,
         "created_at": version.created_at,
         "updated_at": version.updated_at,
     }
@@ -296,6 +298,7 @@ async def _version_read(
             "columns_revision": content.columns_revision if content else 0,
             "spec": to_summary(spec, study, project, role),
             "permissions": permissions,
+            "reviews": await version_reviews(db, version.id),
         }
     )
 

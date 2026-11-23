@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "_components.html" as ui %}
+
+{% block title %}Review {{ label }}{% endblock %}
+{% block preheader %}{{ submitter }} asked you to review {{ label }} on {{ app_name }}.{% endblock %}
+{% block eyebrow %}Review requested{% endblock %}
+{% block headline %}{{ submitter }} asked you to review {{ label }}{% endblock %}
+
+{% block content %}
+<p style="margin:0 0 24px;">Hi {{ name }}, {{ submitter }} submitted <strong>{{ label }}</strong> for review and picked you as a reviewer. Read it, then approve it or request changes. The first reviewer to decide settles the review.</p>
+
+{% if change_note %}
+{% call ui.tip("What changed") %}{{ change_note }}{% endcall %}
+{% endif %}
+
+{{ ui.button(link, "Open " ~ label) }}
+
+{{ ui.link_fallback(link) }}
+{% endblock %}
+
+{% block footer_reason %}You're receiving this because {{ submitter }} asked you to review a specification on {{ app_name }}.{% endblock %}

@@ -7,6 +7,7 @@ from app.core.database import Base
 from app.modules.auth.models import AuthIdentity, AuthToken, RefreshToken
 from app.modules.exports.models import SpecExport
 from app.modules.projects.models import Project, ProjectMember
+from app.modules.reviews.models import SpecReview, SpecReviewReviewer
 from app.modules.sharing.models import Invitation
 from app.modules.specs.models import Spec, SpecMember, SpecVersion
 from app.modules.studies.models import Study, StudyMember
@@ -24,6 +25,8 @@ __all__ = [
     "Spec",
     "SpecExport",
     "SpecMember",
+    "SpecReview",
+    "SpecReviewReviewer",
     "SpecVersion",
     "Study",
     "StudyMember",

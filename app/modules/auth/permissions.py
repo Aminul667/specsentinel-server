@@ -25,7 +25,6 @@ class Permission(StrEnum):
     REVIEW = "review"
     EDIT = "edit"  # change it, and create things inside it (studies, specifications)
     SHARE = "share"
-    APPROVE = "approve"
     DELETE = "delete"
 
 
@@ -37,7 +36,7 @@ PLATFORM_ROLE_PERMISSIONS: dict[PlatformRole, frozenset[Permission]] = {
 _VIEWER = frozenset({Permission.VIEW, Permission.EXPORT})
 _REVIEWER = _VIEWER | {Permission.COMMENT, Permission.REVIEW}
 _EDITOR = _REVIEWER | {Permission.EDIT}
-_OWNER = _EDITOR | {Permission.SHARE, Permission.APPROVE, Permission.DELETE}
+_OWNER = _EDITOR | {Permission.SHARE, Permission.DELETE}
 
 MEMBER_ROLE_PERMISSIONS: dict[MemberRole, frozenset[Permission]] = {
     MemberRole.VIEWER: _VIEWER,

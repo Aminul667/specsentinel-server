@@ -64,6 +64,14 @@ class SpecVersionStatus(StrEnum):
     CHANGES_REQUESTED = "changes_requested"
 
 
+class ReviewOutcome(StrEnum):
+    """How a review ended (an open review has none)."""
+
+    APPROVED = "approved"
+    CHANGES_REQUESTED = "changes_requested"
+    WITHDRAWN = "withdrawn"  # taken back by its submitter or an owner
+
+
 class ShareScope(StrEnum):
     """What someone is invited to (or a member of): a whole project, one study, or one spec."""
 

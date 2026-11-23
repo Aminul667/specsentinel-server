@@ -138,6 +138,7 @@ def build_document(
     study: str,
     updated: tuple[datetime, str | None],
     exported: tuple[datetime, str],
+    approved: tuple[datetime, str | None] | None = None,
 ) -> ExportDocument:
     output = content.output
     details = [
@@ -148,6 +149,7 @@ def build_document(
         ("Project", project),
         ("Study", study),
         ("Status", STATUS_LABELS[status]),
+        ("Approved", _when(*approved) if approved else ""),
         ("Last updated", _when(*updated)),
         ("Exported", _when(*exported)),
     ]

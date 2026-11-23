@@ -278,6 +278,32 @@ async def get_spec(
     return spec, study, project, Access(role)
 
 
+async def spec_people(db: AsyncSession, spec: Spec, study: Study) -> dict[uuid.UUID, MemberRole]:
+    """Everyone with a role on this specification, with their effective (highest) role."""
+    project = await db.get(Project, study.project_id)
+    if project is None:
+        return {}
+    rows: list[tuple[uuid.UUID, MemberRole]] = []
+    for model, column, place_id in (
+        (ProjectMember, ProjectMember.project_id, project.id),
+        (StudyMember, StudyMember.study_id, study.id),
+        (SpecMember, SpecMember.spec_id, spec.id),
+    ):
+        found = await db.execute(select(model.user_id, model.role).where(column == place_id))
+        rows += [(user_id, role) for user_id, role in found.all()]
+    admins = await db.scalars(
+        select(WorkspaceMember.user_id).where(
+            WorkspaceMember.workspace_id == project.workspace_id,
+            WorkspaceMember.role.in_(_WORKSPACE_ADMIN_ROLES),
+        )
+    )
+    rows += [(user_id, MemberRole.OWNER) for user_id in admins.all()]
+    people: dict[uuid.UUID, MemberRole] = {}
+    for user_id, role in rows:
+        people[user_id] = highest_role(people.get(user_id), role) or role
+    return people
+
+
 # --- Access only inside (for "your role" where it isn't on the whole project/study) -----
 
 

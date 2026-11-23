@@ -5,6 +5,7 @@ from typing import Annotated
 from pydantic import Field
 
 from app.modules.projects.schemas import ProjectRef
+from app.modules.reviews.schemas import ReviewRead
 from app.modules.specs.content import (
     MAX_ROWS,
     CellText,
@@ -43,6 +44,7 @@ class SpecVersionSummary(ApiModel):
     column_count: int  # specification table columns (the fixed "#" isn't counted)
     row_count: int  # specification table rows (the variables)
     created_by: str | None  # the creator's name; None if their account is gone
+    change_note: str | None = None  # from the latest submission for review, if it had one
     created_at: datetime
     updated_at: datetime
 
@@ -153,3 +155,4 @@ class SpecVersionRead(SpecVersionSummary):
     columns_revision: int  # send it back with column changes
     spec: SpecSummary
     permissions: list[str]  # what you can do with this version (edit only while a draft)
+    reviews: Annotated[list[ReviewRead], Field(default_factory=list[ReviewRead])]  # oldest first

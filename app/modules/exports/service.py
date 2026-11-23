@@ -13,10 +13,12 @@ from app.modules.exports.excel import build_xlsx
 from app.modules.exports.models import SpecExport
 from app.modules.exports.schemas import MEDIA_TYPES, ExportFormat
 from app.modules.exports.word import build_docx
+from app.modules.reviews.models import SpecReview
 from app.modules.specs.content import read_content
 from app.modules.specs.models import spec_identifier, version_label
 from app.modules.specs.service import DATASET_TYPE_NAMES, load_version
 from app.modules.users.models import User
+from app.shared.enums import ReviewOutcome
 
 BUILDERS = {ExportFormat.XLSX: build_xlsx, ExportFormat.DOCX: build_docx}
 
@@ -40,6 +42,17 @@ async def export_version(
     if content is None:
         raise AppError(409, f"{label} has no content to export yet.")
 
+    approval = (
+        await db.execute(
+            select(SpecReview.decided_at, User.name)
+            .outerjoin(User, User.id == SpecReview.decided_by_id)
+            .where(
+                SpecReview.version_id == version.id,
+                SpecReview.outcome == ReviewOutcome.APPROVED,
+            )
+        )
+    ).first()
+    approved_at, approved_by = approval if approval else (None, None)
     updated_by = (
         await db.scalar(select(User.name).where(User.id == version.updated_by_id))
         if version.updated_by_id
@@ -56,6 +69,7 @@ async def export_version(
         study=study.number,
         updated=(version.updated_at, updated_by),
         exported=(now, user.name),
+        approved=(approved_at, approved_by) if approved_at else None,
     )
     file = ExportFile(
         filename=f"{label}.{file_format.value}",

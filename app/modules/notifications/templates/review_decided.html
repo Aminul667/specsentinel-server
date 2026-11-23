@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "_components.html" as ui %}
+
+{% block title %}{{ label }} {{ "approved" if approved else "needs changes" }}{% endblock %}
+{% block preheader %}{{ reviewer }} {{ "approved" if approved else "requested changes to" }} {{ label }}.{% endblock %}
+{% block eyebrow %}{{ "Approved" if approved else "Changes requested" }}{% endblock %}
+{% block headline %}{{ reviewer }} {{ "approved" if approved else "requested changes to" }} {{ label }}{% endblock %}
+
+{% block content %}
+<p style="margin:0 0 24px;">Hi {{ name }}, {% if approved %}{{ label }} is approved and can't change any more. A new version can start from it when needed.{% else %}{{ label }} is editable again. Make the changes, then submit it for review again.{% endif %}</p>
+
+{% if comment %}
+{% call ui.tip(reviewer ~ "'s comment") %}{{ comment }}{% endcall %}
+{% endif %}
+
+{{ ui.button(link, "Open " ~ label) }}
+
+{{ ui.link_fallback(link) }}
+{% endblock %}
+
+{% block footer_reason %}You're receiving this because you submitted {{ label }} for review on {{ app_name }}.{% endblock %}
