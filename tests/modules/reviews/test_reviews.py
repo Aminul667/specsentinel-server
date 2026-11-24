@@ -235,3 +235,29 @@ async def test_who_can_be_invited_to_review(
     assert [(i["email"], i["role"]) for i in members["invitations"]] == [
         ("new@example.com", "reviewer")
     ]
+
+
+async def test_waiting_for_my_review(
+    client: httpx.AsyncClient, db: AsyncSession, make_user: UserFactory
+) -> None:
+    spec, ids = await team(client, db, make_user)
+    url = f"/v1/specs/{spec['id']}/versions/1"
+    await client.post(
+        f"{url}/submit", json={"reviewerIds": [str(ids["rev"])], "changeNote": "First version"}
+    )
+    # Not the submitter's to review, nor anyone who wasn't picked
+    assert (await client.get("/v1/reviews/waiting")).json() == []
+    async with signed_in("ed@example.com") as ed:
+        assert (await ed.get("/v1/reviews/waiting")).json() == []
+
+    async with signed_in("rev@example.com") as rev:
+        row_id = (await rev.get(url)).json()["rows"][0]["id"]
+        await rev.post(f"{url}/threads", json={"rowId": row_id, "body": "Units?"})
+        [waiting] = (await rev.get("/v1/reviews/waiting")).json()
+        assert (waiting["label"], waiting["versionNumber"]) == ("SPEC-1001-PPK-v1", 1)
+        assert (waiting["submittedBy"]["name"], waiting["changeNote"]) == ("Ann", "First version")
+        assert waiting["openThreads"] == 1
+        assert waiting["spec"]["id"] == spec["id"]
+        # Decided: off the list
+        await rev.post(f"{url}/decision", json={"decision": "approve"})
+        assert (await rev.get("/v1/reviews/waiting")).json() == []

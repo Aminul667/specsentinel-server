@@ -8,12 +8,19 @@ from app.core.rate_limit import SHARE_INVITE_LIMIT, limiter
 from app.modules.notifications.service import NotifierDep
 from app.modules.reviews import service
 from app.modules.reviews.schemas import ReviewDecision, ReviewerCandidate, ReviewSubmit
+from app.modules.reviews.waiting import WaitingReview, waiting_for
 from app.modules.specs.schemas import SpecVersionRead
 from app.shared.schemas import ERROR_RESPONSES
 
 router = APIRouter(tags=["reviews"], responses=ERROR_RESPONSES)
 
 VersionNumber = Annotated[int, Path(ge=1)]
+
+
+@router.get("/reviews/waiting", response_model=list[WaitingReview])
+async def list_waiting_reviews(user: CurrentUserModelDep, db: DbSession) -> list[WaitingReview]:
+    """Versions waiting for your review (you were picked and haven't decided), oldest first."""
+    return await waiting_for(db, user.id)
 
 
 @router.get("/specs/{spec_id}/reviewers", response_model=list[ReviewerCandidate])

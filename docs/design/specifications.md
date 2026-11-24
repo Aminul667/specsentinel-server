@@ -249,6 +249,7 @@ These states use the existing status colours: Draft (slate), In review (amber), 
   - **Changes requested**: the **same version** is editable again; it's submitted again when fixed (the earlier comments stay in its history).
 - **Withdraw** (`POST …/withdraw`): its submitter or an owner takes it back from review; it's a draft again.
 - **No signature** for now: approving is one click (re-entering the password may come later).
+- **Waiting for my review** (`GET /reviews/waiting`): the versions where you're a picked reviewer of the open review and still have review permission, oldest submission first, with who submitted it, the change note and the number of open comments; shown on the dashboard.
 - **History**: each submission is a `spec_reviews` row (submitter, change note, picked reviewers in `spec_review_reviewers`, outcome, who decided, when, comment); a version's reviews come with it (`reviews`, oldest first) and the version page shows them as a timeline.
 - **Phase 2** (to discuss): comments on rows and cells, as threads that can be resolved.
 
