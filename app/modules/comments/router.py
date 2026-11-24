@@ -6,12 +6,22 @@ from fastapi import APIRouter, Path
 from app.api.deps import CurrentUserModelDep, DbSession
 from app.modules.comments import service
 from app.modules.comments.schemas import CommentBody, ThreadCreate, ThreadRead
+from app.modules.notifications.service import NotifierDep
+from app.modules.reviews.schemas import PersonRead
 from app.shared.schemas import ERROR_RESPONSES
 
 router = APIRouter(tags=["comments"], responses=ERROR_RESPONSES)
 
 VersionNumber = Annotated[int, Path(ge=1)]
 THREADS = "/specs/{spec_id}/versions/{number}/threads"
+
+
+@router.get("/specs/{spec_id}/mentionable", response_model=list[PersonRead])
+async def list_mentionable_people(
+    spec_id: uuid.UUID, user: CurrentUserModelDep, db: DbSession
+) -> list[PersonRead]:
+    """Who you can @mention in comments on this specification (everyone who can see it)."""
+    return await service.mentionable_people(db, user.id, spec_id)
 
 
 @router.get(THREADS, response_model=list[ThreadRead])
@@ -29,9 +39,13 @@ async def start_thread(
     data: ThreadCreate,
     user: CurrentUserModelDep,
     db: DbSession,
+    notifier: NotifierDep,
 ) -> ThreadRead:
-    """Comment on a cell or a row of the table, starting a thread (not on approved versions)."""
-    return await service.start_thread(db, user.id, spec_id, number, data)
+    """Comment on a cell or a row of the table, starting a thread (not on approved versions).
+
+    People in `mentionIds` are emailed a link to the thread.
+    """
+    return await service.start_thread(db, user, spec_id, number, data, notifier)
 
 
 @router.post(THREADS + "/{thread_id}/comments", status_code=201, response_model=ThreadRead)
@@ -42,9 +56,10 @@ async def reply_to_thread(
     data: CommentBody,
     user: CurrentUserModelDep,
     db: DbSession,
+    notifier: NotifierDep,
 ) -> ThreadRead:
-    """Reply in an open thread."""
-    return await service.reply(db, user.id, spec_id, number, thread_id, data)
+    """Reply in an open thread (people mentioned are emailed)."""
+    return await service.reply(db, user, spec_id, number, thread_id, data, notifier)
 
 
 @router.patch(THREADS + "/{thread_id}/comments/{comment_id}", response_model=ThreadRead)
@@ -56,9 +71,13 @@ async def edit_comment(
     data: CommentBody,
     user: CurrentUserModelDep,
     db: DbSession,
+    notifier: NotifierDep,
 ) -> ThreadRead:
-    """Edit your own comment in an open thread; it shows as edited."""
-    return await service.edit_comment(db, user.id, spec_id, number, thread_id, comment_id, data)
+    """Edit your own comment in an open thread; it shows as edited (people newly mentioned
+    are emailed)."""
+    return await service.edit_comment(
+        db, user, spec_id, number, thread_id, comment_id, data, notifier
+    )
 
 
 @router.post(THREADS + "/{thread_id}/resolve", response_model=ThreadRead)

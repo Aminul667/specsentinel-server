@@ -47,6 +47,14 @@ SAMPLES = {
         "link": "http://frontend.test/invitations/abc",
         "expires_hours": 72,
     },
+    "comment_mention": {
+        "name": "Ben",
+        "author": "Ann",
+        "label": "SPEC-1001-PPK-v2",
+        "target": "row 3 (EVID), Derivation",
+        "body": "@Ben is 4 right?",
+        "link": "http://frontend.test/specs/s1/versions/2?thread=t1",
+    },
     "review_decided": {
         "name": "Ann",
         "reviewer": "Ben",

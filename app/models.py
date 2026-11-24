@@ -5,7 +5,7 @@ Add each new module's `models` here.
 
 from app.core.database import Base
 from app.modules.auth.models import AuthIdentity, AuthToken, RefreshToken
-from app.modules.comments.models import SpecComment, SpecCommentThread
+from app.modules.comments.models import SpecComment, SpecCommentMention, SpecCommentThread
 from app.modules.exports.models import SpecExport
 from app.modules.projects.models import Project, ProjectMember
 from app.modules.reviews.models import SpecReview, SpecReviewInvitee, SpecReviewReviewer
@@ -25,6 +25,7 @@ __all__ = [
     "RefreshToken",
     "Spec",
     "SpecComment",
+    "SpecCommentMention",
     "SpecCommentThread",
     "SpecExport",
     "SpecMember",

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from app.modules.reviews.schemas import PersonRead
 from app.modules.specs.content import RowId
@@ -14,8 +14,15 @@ CommentText = Annotated[
 ColumnId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,32}$")]
 
 
+MAX_MENTIONS = 20
+
+
 class CommentBody(ApiModel):
     body: CommentText
+    # People @mentioned (the text shows "@Name"); they must be able to see the specification
+    mention_ids: Annotated[
+        list[uuid.UUID], Field(default_factory=list[uuid.UUID], max_length=MAX_MENTIONS)
+    ]
 
 
 class ThreadCreate(CommentBody):
@@ -31,6 +38,7 @@ class CommentRead(ApiModel):
     body: str
     created_at: datetime
     edited_at: datetime | None
+    mentions: Annotated[list[PersonRead], Field(default_factory=list[PersonRead])]
 
 
 class ThreadRead(ApiModel):

@@ -46,3 +46,16 @@ class SpecComment(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
     body: Mapped[str] = mapped_column(Text)
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SpecCommentMention(Base):
+    """Someone @mentioned in a comment (emailed when added)."""
+
+    __tablename__ = "spec_comment_mentions"
+
+    comment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("spec_comments.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )

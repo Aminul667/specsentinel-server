@@ -3,6 +3,7 @@
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.notifications.email import OutgoingEmail
 from tests.conftest import UserFactory
 from tests.modules.projects.test_projects import signed_in
 from tests.modules.reviews.test_reviews import team
@@ -92,3 +93,46 @@ async def test_request_changes_with_open_threads_and_approved_records(
     # A new version starts without comments
     await client.post(f"/v1/specs/{spec['id']}/versions/next", json={})
     assert (await client.get(f"/v1/specs/{spec['id']}/versions/2/threads")).json() == []
+
+
+async def test_mentions_email_people_who_can_see_it(
+    client: httpx.AsyncClient,
+    db: AsyncSession,
+    make_user: UserFactory,
+    outbox: list[OutgoingEmail],
+) -> None:
+    spec, ids = await team(client, db, make_user)
+    eve = await make_user("eve@example.com", name="Eve")  # no access
+    url = f"/v1/specs/{spec['id']}/versions/1"
+    row_id = (await client.get(url)).json()["rows"][0]["id"]
+
+    people = (await client.get(f"/v1/specs/{spec['id']}/mentionable")).json()
+    assert [p["name"] for p in people] == ["Ed", "Rev", "Vic"]  # not yourself, not Eve
+
+    outbox.clear()
+    body = {"rowId": row_id, "body": "@Rev @Vic is this right?"}
+    thread = (
+        await client.post(
+            f"{url}/threads",
+            json={**body, "mentionIds": [str(ids["rev"]), str(ids["vic"]), str(ids["ann"])]},
+        )
+    ).json()
+    [comment] = thread["comments"]
+    assert [p["name"] for p in comment["mentions"]] == ["Rev", "Vic"]
+    assert sorted(e.to for e in outbox) == ["rev@example.com", "vic@example.com"]
+    assert outbox[0].template_name == "comment_mention"
+    assert str(outbox[0].context["link"]).endswith(f"/versions/1?thread={thread['id']}")
+    assert outbox[0].context["target"] == "row 1 (CL)"
+
+    # Only people who can see the specification
+    response = await client.post(f"{url}/threads", json={**body, "mentionIds": [str(eve.id)]})
+    assert response.status_code == 422
+
+    # Editing emails only the people newly mentioned
+    outbox.clear()
+    edited = await client.patch(
+        f"{url}/threads/{thread['id']}/comments/{comment['id']}",
+        json={"body": "@Rev @Ed is this right?", "mentionIds": [str(ids["rev"]), str(ids["ed"])]},
+    )
+    assert [p["name"] for p in edited.json()["comments"][0]["mentions"]] == ["Ed", "Rev"]
+    assert [e.to for e in outbox] == ["ed@example.com"]

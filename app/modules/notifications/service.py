@@ -109,6 +109,36 @@ class Notifier:
             )
         )
 
+    def comment_mention_email(
+        self,
+        *,
+        to: str,
+        name: str,
+        author: str,
+        label: str,
+        target: str,
+        body: str,
+        path: str,
+    ) -> None:
+        link = frontend_link(path)
+        self._queue(
+            OutgoingEmail(
+                to=to,
+                subject=f"{author} mentioned you on {label}",
+                template_name="comment_mention",
+                context={
+                    "name": name,
+                    "author": author,
+                    "label": label,
+                    "target": target,
+                    "body": body,
+                    "link": link,
+                },
+                text=f"Hi {name},\n\n{author} mentioned you in a comment on {label} "
+                f"({target}):\n\n{body}\n\nOpen the thread: {link}",
+            )
+        )
+
     def review_requested_email(
         self,
         *,

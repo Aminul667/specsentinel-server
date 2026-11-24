@@ -93,6 +93,20 @@ def _samples(to: str) -> list[OutgoingEmail]:
         ),
         OutgoingEmail(
             to=to,
+            subject="Ann mentioned you on SPEC-1001-PPK-v2",
+            template_name="comment_mention",
+            context={
+                "name": "Ben",
+                "author": "Ann",
+                "label": "SPEC-1001-PPK-v2",
+                "target": "row 3 (EVID), Derivation",
+                "body": "@Ben is 4 right for other events?",
+                "link": frontend_link("/specs/preview/versions/2", thread="preview"),
+            },
+            text="Preview of the mention email.",
+        ),
+        OutgoingEmail(
+            to=to,
             subject="Ben requested changes to SPEC-1001-PPK-v2",
             template_name="review_decided",
             context={

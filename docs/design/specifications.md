@@ -256,7 +256,8 @@ These states use the existing status colours: Draft (slate), In review (amber), 
 ## B1c. Comments on the table (agreed and built)
 
 - **Where**: on a **cell** or on a **whole row** (the "#" cell). The version's general review comment stays on the decision (B1b).
-- **Threads**: a comment starts a thread; replies are a flat list under it. Each comment shows its author and time. **Authors can edit their own** comments while the thread is open; an edited comment shows as edited. (No deleting; **@mentions with email later**.)
+- **Threads**: a comment starts a thread; replies are a flat list under it. Each comment shows its author and time. **Authors can edit their own** comments while the thread is open; an edited comment shows as edited. (No deleting.)
+- **@mentions**: typing "@" in a comment offers everyone who can see the specification (`GET /specs/{id}/mentionable`); the text shows "@Name" and the comment stores who is mentioned (`mentionIds`, at most 20, in `spec_comment_mentions`). Each person mentioned gets one email with the comment and a link that opens the thread (`…/versions/{n}?thread={id}`); editing a comment emails only people newly mentioned. People who can't see the specification can't be mentioned.
 - **Who**: anyone with **comment** permission (reviewers, editors, owners) starts, replies, **resolves** and **reopens**; viewers read. Resolved threads take no replies until reopened.
 - **When**: in any state except **approved**: an approved version's comments are kept as a record (its `permissions` lose `comment`).
 - **With the review**: open threads **don't block approval**; the reviewer is only warned ("3 open comments, approve anyway?"). **Request changes** needs a general comment **or** at least one open thread.
