@@ -24,6 +24,7 @@ dependencies = [
     "python-multipart>=0.0.20",
     "openpyxl>=3.1.5",
     "python-docx>=1.1.2",
+    "reportlab>=5.1.0",
 ]
 
 [dependency-groups]
@@ -34,6 +35,8 @@ dev = [
     "pyright>=1.1.390",
     "poethepoet>=0.31",
     "watchfiles>=1.0",
+    "types-reportlab>=5.1.0.20261122",
+    "pypdf>=7.1.1",
 ]
 
 # ---------------------------------------------------------------------------

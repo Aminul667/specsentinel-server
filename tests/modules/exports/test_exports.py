@@ -1,4 +1,4 @@
-"""Exporting a version as Excel and Word. Needs Postgres."""
+"""Exporting a version as Excel, Word and PDF. Needs Postgres."""
 
 import json
 import uuid
@@ -9,6 +9,7 @@ import httpx
 from docx import Document
 from openpyxl import load_workbook
 from openpyxl.cell.rich_text import CellRichText, TextBlock
+from pypdf import PdfReader
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -158,4 +159,29 @@ async def test_viewers_export_and_others_dont_see_it(
         assert (await viewer.get(url, params={"format": "xlsx"})).status_code == 200
     async with signed_in("eve@example.com") as stranger:
         assert (await stranger.get(url, params={"format": "xlsx"})).status_code == 404
-    assert (await client.get(url, params={"format": "pdf"})).status_code == 422
+    assert (await client.get(url, params={"format": "csv"})).status_code == 422
+
+
+async def test_pdf_export(client: httpx.AsyncClient, make_user: UserFactory) -> None:
+    await make_user("ann@example.com")
+    await login(client, "ann@example.com")
+    _spec, url = await make_version(client)
+    # A value beyond Latin-1, and one taller than a page (it continues on the next)
+    version = (await client.get(url.removesuffix("/export"))).json()
+    variable = version["columns"][0]["id"]
+    tall = "\n".join(f"WT ≥ {n} kg" for n in range(120))
+    await client.post(url.replace("/export", "/rows"), json={"values": {variable: tall}})
+
+    response = await client.get(url, params={"format": "pdf"})
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/pdf"
+    assert 'filename="SPEC-1001-PPK-v1.pdf"' in response.headers["content-disposition"]
+    pdf = PdfReader(BytesIO(response.content))
+    assert len(pdf.pages) > 1
+    first = pdf.pages[0].extract_text()
+    # Marked on every page while not approved; the table's header repeats
+    for page in pdf.pages:
+        assert "DRAFT: not approved" in page.extract_text()
+    assert "SPEC-1001-PPK-v1" in first
+    assert "Derivation" in pdf.pages[-1].extract_text()
+    assert "WT ≥ 119 kg" in "".join(page.extract_text() for page in pdf.pages)

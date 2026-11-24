@@ -11,6 +11,7 @@ from app.modules.auth.permissions import Permission
 from app.modules.exports.document import build_document
 from app.modules.exports.excel import build_xlsx
 from app.modules.exports.models import SpecExport
+from app.modules.exports.pdf import build_pdf
 from app.modules.exports.schemas import MEDIA_TYPES, ExportFormat
 from app.modules.exports.word import build_docx
 from app.modules.reviews.models import SpecReview
@@ -20,7 +21,11 @@ from app.modules.specs.service import DATASET_TYPE_NAMES, load_version
 from app.modules.users.models import User
 from app.shared.enums import ReviewOutcome
 
-BUILDERS = {ExportFormat.XLSX: build_xlsx, ExportFormat.DOCX: build_docx}
+BUILDERS = {
+    ExportFormat.XLSX: build_xlsx,
+    ExportFormat.DOCX: build_docx,
+    ExportFormat.PDF: build_pdf,
+}
 
 
 @dataclass(frozen=True)

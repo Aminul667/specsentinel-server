@@ -265,14 +265,15 @@ These states use the existing status colours: Draft (slate), In review (amber), 
 
 ## B1a. Export (agreed and built)
 
-`GET /v1/specs/{id}/versions/{n}/export?format=xlsx|docx` (export permission: viewer and up; 60 per hour per client) returns one version as a file named after it (`SPEC-1001-PPK-v2.xlsx`). Built on the server ([app/modules/exports/](../../app/modules/exports/)): `document.py` turns a version into a format-neutral `ExportDocument`; `excel.py` and `word.py` write it. Every export is recorded in `spec_exports` (who, which version, which format, when).
+`GET /v1/specs/{id}/versions/{n}/export?format=xlsx|docx|pdf` (export permission: viewer and up; 60 per hour per client) returns one version as a file named after it (`SPEC-1001-PPK-v2.xlsx`). Built on the server ([app/modules/exports/](../../app/modules/exports/)): `document.py` turns a version into a format-neutral `ExportDocument`; `excel.py`, `word.py` and `pdf.py` write it. Every export is recorded in `spec_exports` (who, which version, which format, when).
 
-- **Any version**, drafts included. Anything not approved is marked **"DRAFT: not approved"** (or "IN REVIEW", "CHANGES REQUESTED"): under the title, and in Word in the page header of every page.
+- **Any version**, drafts included. Anything not approved is marked **"DRAFT: not approved"** (or "IN REVIEW", "CHANGES REQUESTED"): under the title, and in Word and PDF in the page header of every page.
 - **Excel**: sheet *Specification* (title, the marker, details: dataset, label, format, sort keys, project, study, status, last updated, exported by whom; then the table with "#", the header row in the brand colour, the app's column widths, the header row and locked columns frozen, a filter, landscape printing with the header row repeated), sheet *Sources* (name, model, description), sheet *Notes* (text before/after the table, only when there is any).
 - **Word**: the document view: title, marker, details, source datasets table, text before, the specification table (header row repeated on every page, widths in the app's proportions), text after. Landscape when the table has more than 4 columns.
-- **Rich text keeps its formatting** in both (bold, italic, underline, code, subscript, superscript; lists as "•" / "1." lines).
-- No company template. PDF later, with approval details from the review workflow.
-- In the app: **Export** menu (Excel / Word) on the version page and in each row's ⋯ menu of the versions table, for anyone with the export permission.
+- **PDF** (reportlab): the same layout as Word, with the label and marker at the top and the page number at the bottom of every page; a row taller than a page continues on the next. Fonts: DejaVu Sans and Mono (the server image installs `fonts-dejavu-core`/`-extra`, which cover Greek such as θ, η, ω), Arial/Consolas on Windows, else Bitstream Vera from reportlab (no Greek).
+- **Rich text keeps its formatting** in all three (bold, italic, underline, code, subscript, superscript; lists as "•" / "1." lines).
+- No company template. Approved versions name who approved them and when.
+- In the app: **Export** menu (Excel / Word / PDF) on the version page and in each row's ⋯ menu of the versions table, for anyone with the export permission.
 
 ## B2. Content format (NONMEM profile)
 
