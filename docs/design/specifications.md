@@ -265,6 +265,14 @@ These states use the existing status colours: Draft (slate), In review (amber), 
 - **API** (`comments` tag): `GET/POST /specs/{id}/versions/{n}/threads`, `POST …/threads/{t}/comments` (reply), `PATCH …/threads/{t}/comments/{c}` (edit), `POST …/threads/{t}/resolve` and `…/reopen`. Tables `spec_comment_threads` (version, row id, column id or none, resolved) and `spec_comments`.
 - **Screens**: on the version page and in the table editor (step 3), a marker with the count of open threads on each commented cell and "#" cell, and a comment button on a cell on hover (in the editor, a row's comments start from its menu, "Comment on row", since hovering "#" shows its actions); a side panel with the selected cell's threads, or all threads filtered (open, resolved, all), opened from a Comments button with the open count.
 
+## B1d. Notifications (agreed and built)
+
+- **Every email except the sign-in ones** (verification, password reset, account exists) is also an **in-app notification**: mentions, review requested, review decided, invitations (to a place, or to review). Shown under the **bell** in the top bar with an unread count; clicking one marks it read and opens its page (`path`). `notifications` table: user, kind, title, body, path, actor, read, `digest_pending`.
+- **Settings per person** (`GET/PUT /notifications/settings`, Settings page): for mentions, review requested and review decided, email **immediately**, in a **digest** or **never** (always in the app). Defaults: mentions in a digest, the rest immediately. **Digest interval**: every hour, every 4 hours or **once a day (default)**. No row in `notification_settings` means the defaults.
+- **Digests**: a job in the API process (every 5 minutes) emails a user, in one email, their unread notifications waiting for a digest once the oldest is older than their interval. Notifications read before then aren't emailed; each is in one digest at most (rows locked, so several servers don't send twice).
+- **Invitations** are always emailed (the email carries the link to accept). People who already have an account also get a notification, and the dashboard lists their open invitations (`GET /invitations/mine`, only once their email is verified) to accept there (`POST /invitations/{id}/accept`).
+- API: `GET /notifications` (latest 50 and the unread count), `GET /notifications/unread-count` (polled for the bell), `POST /notifications/{id}/read`, `POST /notifications/read-all`.
+
 ## B1a. Export (agreed and built)
 
 `GET /v1/specs/{id}/versions/{n}/export?format=xlsx|docx|pdf` (export permission: viewer and up; 60 per hour per client) returns one version as a file named after it (`SPEC-1001-PPK-v2.xlsx`). Built on the server ([app/modules/exports/](../../app/modules/exports/)): `document.py` turns a version into a format-neutral `ExportDocument`; `excel.py`, `word.py` and `pdf.py` write it. Every export is recorded in `spec_exports` (who, which version, which format, when).

@@ -1,6 +1,7 @@
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +11,7 @@ from app.modules import access
 from app.modules.auth.permissions import Permission
 from app.modules.comments.models import SpecComment, SpecCommentMention, SpecCommentThread
 from app.modules.comments.schemas import CommentBody, CommentRead, ThreadCreate, ThreadRead
+from app.modules.notifications.inbox import notify
 from app.modules.notifications.service import Notifier
 from app.modules.reviews.queries import people, version_path
 from app.modules.reviews.schemas import PersonRead
@@ -18,7 +20,7 @@ from app.modules.specs.models import Spec, SpecVersion, spec_identifier, version
 from app.modules.specs.service import load_version
 from app.modules.studies.models import Study
 from app.modules.users.models import User
-from app.shared.enums import SpecVersionStatus
+from app.shared.enums import NotificationKind, SpecVersionStatus
 
 
 @dataclass
@@ -193,16 +195,28 @@ async def _notify_mentioned(
     if not user_ids:
         return
     path = f"{version_path(loaded.spec.id, loaded.version.number)}?thread={thread.id}"
+    target = _target(loaded, thread)
     for person in (await people(db, user_ids)).values():
-        notifier.comment_mention_email(
-            to=person.email,
-            name=person.name,
-            author=author.name,
-            label=loaded.label,
-            target=_target(loaded, thread),
+        await notify(
+            db,
+            user_id=person.user_id,
+            kind=NotificationKind.MENTION,
+            title=f"{author.name} mentioned you on {loaded.label}",
             body=body,
             path=path,
+            actor_id=author.id,
+            send_email=partial(
+                notifier.comment_mention_email,
+                to=person.email,
+                name=person.name,
+                author=author.name,
+                label=loaded.label,
+                target=target,
+                body=body,
+                path=path,
+            ),
         )
+    await db.commit()
 
 
 async def _add_comment(

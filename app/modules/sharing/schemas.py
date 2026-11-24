@@ -81,6 +81,18 @@ class InvitationPreview(ApiModel):
     status: InvitationStatus
 
 
+class MyInvitation(ApiModel):
+    """An open invitation to your email address, to accept in the app."""
+
+    id: uuid.UUID
+    scope: ShareScope
+    label: str  # e.g. "project BX-100", "SPEC-1001-PPK"
+    role: MemberRole
+    invited_by: str | None
+    created_at: datetime
+    expires_at: datetime
+
+
 class InvitationAccepted(ApiModel):
     scope: ShareScope
     scope_id: uuid.UUID

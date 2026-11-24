@@ -11,6 +11,7 @@ from app.modules.sharing.schemas import (
     InvitationCreate,
     InvitationPreview,
     InvitationRead,
+    MyInvitation,
     RoleUpdate,
     ShareInfo,
     SharePath,
@@ -67,6 +68,20 @@ async def remove_member(
     """Take someone's access away (owners), or leave (yourself). The last owner can't go."""
     await service.remove_member(db, user.id, place.scope, place_id, member_id)
     return Response(status_code=204)
+
+
+@router.get("/invitations/mine", response_model=list[MyInvitation])
+async def list_my_invitations(user: CurrentUserModelDep, db: DbSession) -> list[MyInvitation]:
+    """Open invitations to your (verified) email address, newest first."""
+    return await service.my_invitations(db, user)
+
+
+@router.post("/invitations/{invitation_id}/accept", response_model=InvitationAccepted)
+async def accept_my_invitation(
+    invitation_id: uuid.UUID, user: CurrentUserModelDep, db: DbSession
+) -> InvitationAccepted:
+    """Accept one of your invitations in the app, without its email link."""
+    return await service.accept_mine(db, user, invitation_id)
 
 
 @router.delete("/invitations/{invitation_id}", status_code=204)

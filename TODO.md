@@ -13,7 +13,7 @@ Tracked technical debt and follow-up work.
 
 ## Infrastructure
 
-- [ ] **Background jobs.** Emails use FastAPI `BackgroundTasks` (no retries, lost if the process stops). Move to `arq` + Redis once invitations and notifications matter.
+- [ ] **Background jobs.** Emails use FastAPI `BackgroundTasks` (no retries, lost if the process stops). Move to `arq` + Redis now that invitations and notifications matter (and the notification digests with it).
 - [ ] **Deployment.** Hosting target not chosen yet. Add `.github/workflows/deploy.yml` (build the Docker image, run `alembic upgrade head` as a release step, deploy) once decided.
 - [ ] **Publish `openapi.json`** from CI to where the frontend repo's `pnpm gen:api` can fetch it (staging URL or release artifact).
 - [ ] **Error tracking** (e.g. Sentry) for non-operational errors.
@@ -21,10 +21,13 @@ Tracked technical debt and follow-up work.
 
 ## Features (not started)
 
-- [ ] Specs, versions and locking — `app/modules/specs/`
-- [ ] Sharing: members + email invitations — `app/modules/sharing/`
-- [ ] Reviews and approval — `app/modules/reviews/`
 - [ ] Library (global + workspace) — `app/modules/library/`
 - [ ] Spec templates + NONMEM profile — `app/modules/spec_templates/`
 - [ ] Configurable columns — `app/modules/columns/`
-- [ ] Exports: Word, Excel, `$INPUT` — `app/modules/exports/`
+- [ ] Exports: the `$INPUT` line (Word, Excel and PDF are built) — `app/modules/exports/`
+- [ ] Compare a version with an earlier one
+
+## Notifications
+
+- [ ] **Clean up old notifications.** The `notifications` table only grows: delete read ones after some months (with the expired-rows job above).
+- [ ] **Digests run in the API process** (`run_digests_forever`, every 5 minutes). Move it to the background-job worker once there is one.

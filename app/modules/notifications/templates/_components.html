@@ -56,3 +56,15 @@
   <a href="{{ url }}" target="_blank" style="color:{{ colors.primary }};word-break:break-all;">{{ url }}</a>
 </p>
 {%- endmacro %}
+
+{# One entry of a list (e.g. a digest): a linked title, and optional text under it #}
+{% macro item(title, url, text=None) -%}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;">
+  <tr>
+    <td style="padding:0 0 16px;border-bottom:1px solid {{ colors.border }};font-family:{{ font }};font-size:14px;line-height:1.6;">
+      <a href="{{ url }}" target="_blank" style="color:{{ colors.primary }};font-weight:600;text-decoration:none;">{{ title }}</a>
+      {% if text %}<p style="margin:6px 0 0;color:{{ colors.muted }};white-space:pre-line;">{{ text }}</p>{% endif %}
+    </td>
+  </tr>
+</table>
+{%- endmacro %}

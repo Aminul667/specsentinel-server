@@ -7,6 +7,7 @@ from app.core.database import Base
 from app.modules.auth.models import AuthIdentity, AuthToken, RefreshToken
 from app.modules.comments.models import SpecComment, SpecCommentMention, SpecCommentThread
 from app.modules.exports.models import SpecExport
+from app.modules.notifications.models import Notification, NotificationSettings
 from app.modules.projects.models import Project, ProjectMember
 from app.modules.reviews.models import SpecReview, SpecReviewInvitee, SpecReviewReviewer
 from app.modules.sharing.models import Invitation
@@ -20,6 +21,8 @@ __all__ = [
     "AuthToken",
     "Base",
     "Invitation",
+    "Notification",
+    "NotificationSettings",
     "Project",
     "ProjectMember",
     "RefreshToken",

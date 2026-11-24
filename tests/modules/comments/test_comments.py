@@ -95,6 +95,14 @@ async def test_request_changes_with_open_threads_and_approved_records(
     assert (await client.get(f"/v1/specs/{spec['id']}/versions/2/threads")).json() == []
 
 
+IMMEDIATE_MENTIONS = {
+    "mention": "immediately",
+    "reviewRequested": "immediately",
+    "reviewDecided": "immediately",
+    "digestHours": 24,
+}
+
+
 async def test_mentions_email_people_who_can_see_it(
     client: httpx.AsyncClient,
     db: AsyncSession,
@@ -109,6 +117,11 @@ async def test_mentions_email_people_who_can_see_it(
     people = (await client.get(f"/v1/specs/{spec['id']}/mentionable")).json()
     assert [p["name"] for p in people] == ["Ed", "Rev", "Vic"]  # not yourself, not Eve
 
+    # Rev and Vic want mention emails straight away (the default is a daily digest)
+    for who in ("rev", "vic"):
+        async with signed_in(f"{who}@example.com") as person:
+            saved = await person.put("/v1/notifications/settings", json={**IMMEDIATE_MENTIONS})
+            assert saved.status_code == 200, saved.text
     outbox.clear()
     body = {"rowId": row_id, "body": "@Rev @Vic is this right?"}
     thread = (
@@ -128,11 +141,15 @@ async def test_mentions_email_people_who_can_see_it(
     response = await client.post(f"{url}/threads", json={**body, "mentionIds": [str(eve.id)]})
     assert response.status_code == 422
 
-    # Editing emails only the people newly mentioned
+    # Editing notifies only the people newly mentioned: Ed, whose emails wait for his digest
     outbox.clear()
     edited = await client.patch(
         f"{url}/threads/{thread['id']}/comments/{comment['id']}",
         json={"body": "@Rev @Ed is this right?", "mentionIds": [str(ids["rev"]), str(ids["ed"])]},
     )
     assert [p["name"] for p in edited.json()["comments"][0]["mentions"]] == ["Ed", "Rev"]
-    assert [e.to for e in outbox] == ["ed@example.com"]
+    assert outbox == []
+    async with signed_in("ed@example.com") as ed:
+        [notification] = (await ed.get("/v1/notifications")).json()["items"]
+        assert notification["title"] == "Ann mentioned you on SPEC-1001-PPK-v1"
+        assert notification["path"].endswith(f"?thread={thread['id']}")

@@ -18,6 +18,29 @@ def frontend_link(path: str, **query: str) -> str:
     return f"{url}?{urlencode(query)}" if query else url
 
 
+def digest_email(*, to: str, name: str, items: list[tuple[str, str | None, str]]) -> OutgoingEmail:
+    """One email with several notifications: (title, body, app path) each, oldest first."""
+    entries = [
+        {"title": title, "body": body, "link": frontend_link(path)} for title, body, path in items
+    ]
+    count = len(entries)
+    lines = "\n\n".join(
+        f"{e['title']}\n{e['body'] + chr(10) if e['body'] else ''}{e['link']}" for e in entries
+    )
+    return OutgoingEmail(
+        to=to,
+        subject=f"{count} {'update' if count == 1 else 'updates'} on {settings.APP_NAME}",
+        template_name="digest",
+        context={
+            "name": name,
+            "count": count,
+            "items": entries,
+            "app_link": frontend_link("/dashboard"),
+        },
+        text=f"Hi {name}, here's what happened since your last digest:\n\n{lines}",
+    )
+
+
 class Notifier:
     def __init__(self, background: BackgroundTasks, sender: EmailSender) -> None:
         self._background = background

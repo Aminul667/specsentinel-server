@@ -55,6 +55,15 @@ SAMPLES = {
         "body": "@Ben is 4 right?",
         "link": "http://frontend.test/specs/s1/versions/2?thread=t1",
     },
+    "digest": {
+        "name": "Ben",
+        "count": 2,
+        "items": [
+            {"title": "Ann mentioned you", "body": "@Ben check", "link": "http://f.test/a"},
+            {"title": "Ed mentioned you", "body": None, "link": "http://f.test/b"},
+        ],
+        "app_link": "http://frontend.test/dashboard",
+    },
     "review_decided": {
         "name": "Ann",
         "reviewer": "Ben",

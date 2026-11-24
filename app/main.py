@@ -4,6 +4,7 @@ Run with `uv run poe dev`. Uvicorn handles shutdown signals; `lifespan` runs cod
 startup and shutdown.
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -24,6 +25,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import OriginCheckMiddleware, RequestIdMiddleware
 from app.core.rate_limit import limiter
 from app.core.redis import redis_client
+from app.modules.notifications.inbox import run_digests_forever
 
 logger = logging.getLogger("app")
 
@@ -36,7 +38,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     if not settings.REQUIRE_EMAIL_VERIFICATION:
         log = logger.warning if settings.is_production else logger.info
         log("Email verification is OFF: users can sign in without verifying their email")
+    # Digest emails of notifications, every few minutes
+    digests = asyncio.create_task(run_digests_forever())
     yield
+    digests.cancel()
     await engine.dispose()
     await redis_client.aclose()
     logger.info("%s API stopped", settings.APP_NAME)

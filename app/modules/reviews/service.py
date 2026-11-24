@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime
+from functools import partial
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +9,7 @@ from app.core.exceptions.app_error import AppError
 from app.modules import access
 from app.modules.auth.permissions import Permission, member_permissions
 from app.modules.comments.service import open_thread_count
+from app.modules.notifications.inbox import INVITATIONS_PATH, account_for, notify
 from app.modules.notifications.service import Notifier
 from app.modules.reviews.models import SpecReview, SpecReviewInvitee, SpecReviewReviewer
 from app.modules.reviews.queries import people, version_path
@@ -19,7 +21,13 @@ from app.modules.specs.schemas import SpecVersionRead
 from app.modules.specs.service import EDITABLE_STATUSES, STATUS_PHRASES, load_version, read_version
 from app.modules.users.models import User
 from app.modules.users.service import normalize_email
-from app.shared.enums import MemberRole, ReviewOutcome, ShareScope, SpecVersionStatus
+from app.shared.enums import (
+    MemberRole,
+    NotificationKind,
+    ReviewOutcome,
+    ShareScope,
+    SpecVersionStatus,
+)
 
 
 def _can_review(roles: dict[uuid.UUID, MemberRole], user_id: uuid.UUID) -> set[uuid.UUID]:
@@ -134,19 +142,51 @@ async def submit(
     _set_status(spec, version, SpecVersionStatus.IN_REVIEW)
     await db.commit()
 
+    path = version_path(spec.id, number)
     for reviewer in (await people(db, picked)).values():
-        notifier.review_requested_email(
-            to=reviewer.email,
-            name=reviewer.name,
+        await notify(
+            db,
+            user_id=reviewer.user_id,
+            kind=NotificationKind.REVIEW_REQUESTED,
+            title=f"{user.name} asked you to review {label}",
+            body=data.change_note,
+            path=path,
+            actor_id=user.id,
+            send_email=partial(
+                notifier.review_requested_email,
+                to=reviewer.email,
+                name=reviewer.name,
+                submitter=user.name,
+                label=label,
+                change_note=data.change_note,
+                path=path,
+            ),
+        )
+    for email, token in invitations:
+        send = partial(
+            notifier.review_invitation_email,
+            to=email,
             submitter=user.name,
             label=label,
             change_note=data.change_note,
-            path=version_path(spec.id, number),
+            token=token,
         )
-    for email, token in invitations:
-        notifier.review_invitation_email(
-            to=email, submitter=user.name, label=label, change_note=data.change_note, token=token
+        # Someone with an account also sees it in the app (and can accept it there)
+        account = await account_for(db, email)
+        if account is None:
+            send()
+            continue
+        await notify(
+            db,
+            user_id=account,
+            kind=NotificationKind.INVITATION,
+            title=f"{user.name} invited you to review {label}",
+            body=data.change_note,
+            path=INVITATIONS_PATH,
+            actor_id=user.id,
+            send_email=send,
         )
+    await db.commit()
     return await read_version(db, user.id, spec.id, number)
 
 
@@ -207,13 +247,26 @@ async def decide(
         else None
     )
     if submitter:
-        notifier.review_decided_email(
-            to=submitter.email,
-            name=submitter.name,
-            reviewer=user.name,
-            label=version_label(spec_identifier(study.number, spec.dataset_type), number),
-            approved=approved,
-            comment=data.comment,
-            path=version_path(spec.id, number),
+        label = version_label(spec_identifier(study.number, spec.dataset_type), number)
+        path = version_path(spec.id, number)
+        await notify(
+            db,
+            user_id=submitter.user_id,
+            kind=NotificationKind.REVIEW_DECIDED,
+            title=f"{user.name} {'approved' if approved else 'requested changes to'} {label}",
+            body=data.comment,
+            path=path,
+            actor_id=user.id,
+            send_email=partial(
+                notifier.review_decided_email,
+                to=submitter.email,
+                name=submitter.name,
+                reviewer=user.name,
+                label=label,
+                approved=approved,
+                comment=data.comment,
+                path=path,
+            ),
         )
+        await db.commit()
     return await read_version(db, user.id, spec.id, number)

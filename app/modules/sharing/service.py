@@ -7,6 +7,7 @@ spec_members); app.modules.access works out the effective role from all of them.
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from sqlalchemy import func, select
@@ -17,6 +18,7 @@ from app.core.exceptions.app_error import AppError
 from app.core.security import generate_one_time_token, hash_one_time_token
 from app.modules import access
 from app.modules.auth.permissions import ROLE_RANK, Permission
+from app.modules.notifications.inbox import INVITATIONS_PATH, account_for, notify
 from app.modules.notifications.service import Notifier
 from app.modules.projects.models import Project, ProjectMember
 from app.modules.reviews.queries import claim_invited_reviews
@@ -28,13 +30,14 @@ from app.modules.sharing.schemas import (
     InvitationRead,
     InvitationStatus,
     MemberRead,
+    MyInvitation,
     ShareInfo,
 )
 from app.modules.specs.models import Spec, SpecMember, spec_identifier
 from app.modules.studies.models import Study, StudyMember
 from app.modules.users.models import User
 from app.modules.users.service import normalize_email
-from app.shared.enums import MemberRole, ShareScope
+from app.shared.enums import MemberRole, NotificationKind, ShareScope
 
 # Each place's member table and its column pointing at the place
 _MEMBERS: dict[ShareScope, tuple[Any, Any]] = {
@@ -318,12 +321,30 @@ async def invite(
         raise AppError(409, f"{email} already has access to {place.label}.")
 
     invitation, token = await issue_invitation(db, inviter.id, scope, place.id, email, data.role)
+    send = partial(
+        notifier.invitation_email,
+        to=email,
+        inviter=inviter.name,
+        place=place.label,
+        role=data.role.value,
+        token=token,
+    )
+    # Someone with an account also sees it in the app (and can accept it there)
+    account = await account_for(db, email)
+    if account is None:
+        send()
+    else:
+        await notify(
+            db,
+            user_id=account,
+            kind=NotificationKind.INVITATION,
+            title=f"{inviter.name} invited you to {place.label} as {data.role.value}",
+            path=INVITATIONS_PATH,
+            actor_id=inviter.id,
+            send_email=send,
+        )
     await db.commit()
     await db.refresh(invitation)
-
-    notifier.invitation_email(
-        to=email, inviter=inviter.name, place=place.label, role=data.role.value, token=token
-    )
     return InvitationRead(
         id=invitation.id,
         email=email,
@@ -383,7 +404,54 @@ async def preview(db: AsyncSession, token: str) -> InvitationPreview:
 
 async def accept(db: AsyncSession, user: User, token: str) -> InvitationAccepted:
     """Accept as the signed-in user: only the invited, verified email address can."""
-    invitation = await _by_token(db, token)
+    return await _accept(db, user, await _by_token(db, token))
+
+
+async def accept_mine(db: AsyncSession, user: User, invitation_id: uuid.UUID) -> InvitationAccepted:
+    """Accept one of your invitations from the app (no link needed: it's to your email)."""
+    invitation = await db.get(Invitation, invitation_id)
+    if invitation is None or invitation.email != normalize_email(user.email):
+        raise AppError(404, "Invitation not found.")
+    return await _accept(db, user, invitation)
+
+
+async def my_invitations(db: AsyncSession, user: User) -> list[MyInvitation]:
+    """Open invitations to your email address, newest first (none until it's verified)."""
+    if not user.email_verified:
+        return []
+    rows = (
+        await db.execute(
+            select(Invitation, User.name)
+            .outerjoin(User, User.id == Invitation.invited_by_id)
+            .where(
+                Invitation.email == normalize_email(user.email),
+                Invitation.accepted_at.is_(None),
+                Invitation.revoked_at.is_(None),
+                Invitation.expires_at > datetime.now(UTC),
+            )
+            .order_by(Invitation.created_at.desc())
+        )
+    ).all()
+    mine: list[MyInvitation] = []
+    for invitation, inviter in rows:
+        label = await _label(db, invitation.scope, invitation.scope_id)
+        if label is None:
+            continue  # deleted since
+        mine.append(
+            MyInvitation(
+                id=invitation.id,
+                scope=invitation.scope,
+                label=label,
+                role=invitation.role,
+                invited_by=inviter,
+                created_at=invitation.created_at,
+                expires_at=invitation.expires_at,
+            )
+        )
+    return mine
+
+
+async def _accept(db: AsyncSession, user: User, invitation: Invitation) -> InvitationAccepted:
     label = await _label(db, invitation.scope, invitation.scope_id)
     if label is None:
         raise AppError(404, "What you were invited to has been deleted.")

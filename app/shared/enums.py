@@ -78,3 +78,20 @@ class ShareScope(StrEnum):
     PROJECT = "project"
     STUDY = "study"
     SPEC = "spec"
+
+
+class NotificationKind(StrEnum):
+    """What an in-app notification (and its email) is about. Sign-in emails have none."""
+
+    MENTION = "mention"
+    REVIEW_REQUESTED = "review_requested"
+    REVIEW_DECIDED = "review_decided"
+    INVITATION = "invitation"
+
+
+class Delivery(StrEnum):
+    """How someone gets a kind of notification by email (it's always in the app)."""
+
+    IMMEDIATELY = "immediately"
+    DIGEST = "digest"
+    NEVER = "never"

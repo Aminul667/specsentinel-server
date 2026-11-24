@@ -12,7 +12,7 @@ import sys
 
 from app.core.config import settings
 from app.modules.notifications.email import EmailSender, OutgoingEmail
-from app.modules.notifications.service import frontend_link
+from app.modules.notifications.service import digest_email, frontend_link
 
 
 def _samples(to: str) -> list[OutgoingEmail]:
@@ -104,6 +104,22 @@ def _samples(to: str) -> list[OutgoingEmail]:
                 "link": frontend_link("/specs/preview/versions/2", thread="preview"),
             },
             text="Preview of the mention email.",
+        ),
+        digest_email(
+            to=to,
+            name="Ben",
+            items=[
+                (
+                    "Ann mentioned you on SPEC-1001-PPK-v2",
+                    "@Ben is 4 right for other events?",
+                    "/specs/preview/versions/2?thread=a",
+                ),
+                (
+                    "Ed mentioned you on SPEC-1002-ER-v1",
+                    "@Ben can you check the units?",
+                    "/specs/preview/versions/1?thread=b",
+                ),
+            ],
         ),
         OutgoingEmail(
             to=to,
