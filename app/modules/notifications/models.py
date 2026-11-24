@@ -39,7 +39,8 @@ class Notification(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
 
 
 class NotificationSettings(Base):
-    """How one user gets each kind of notification by email. No row: the defaults."""
+    """How one user gets mention emails (other kinds are always emailed). No row: the
+    defaults."""
 
     __tablename__ = "notification_settings"
 
@@ -47,7 +48,5 @@ class NotificationSettings(Base):
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     mention: Mapped[Delivery] = mapped_column(str_enum(Delivery, length=16))
-    review_requested: Mapped[Delivery] = mapped_column(str_enum(Delivery, length=16))
-    review_decided: Mapped[Delivery] = mapped_column(str_enum(Delivery, length=16))
     # How often a digest may be sent (hours)
     digest_hours: Mapped[int] = mapped_column(Integer)

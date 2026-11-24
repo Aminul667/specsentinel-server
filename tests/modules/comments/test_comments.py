@@ -95,12 +95,7 @@ async def test_request_changes_with_open_threads_and_approved_records(
     assert (await client.get(f"/v1/specs/{spec['id']}/versions/2/threads")).json() == []
 
 
-IMMEDIATE_MENTIONS = {
-    "mention": "immediately",
-    "reviewRequested": "immediately",
-    "reviewDecided": "immediately",
-    "digestHours": 24,
-}
+IMMEDIATE_MENTIONS = {"mention": "immediately", "digestHours": 24}
 
 
 async def test_mentions_email_people_who_can_see_it(

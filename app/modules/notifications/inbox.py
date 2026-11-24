@@ -1,8 +1,8 @@
 """In-app notifications (the bell), and when each one is emailed.
 
 Every email except the sign-in ones goes through `notify`: it adds the notification and
-emails it according to the user's settings: now, in their next digest, or not at all.
-Invitations always email now (the email carries the link to accept).
+emails it. Mentions follow the user's setting (now, in their next digest, or not at all);
+everything else is emailed now.
 """
 
 import asyncio
@@ -30,18 +30,7 @@ from app.shared.enums import Delivery, NotificationKind
 
 logger = logging.getLogger("app.notifications")
 
-DEFAULT_SETTINGS = NotificationSettingsRead(
-    mention=Delivery.DIGEST,
-    review_requested=Delivery.IMMEDIATELY,
-    review_decided=Delivery.IMMEDIATELY,
-    digest_hours=24,
-)
-# The kinds people choose for; the others are always emailed now
-_SETTING_OF: dict[NotificationKind, str] = {
-    NotificationKind.MENTION: "mention",
-    NotificationKind.REVIEW_REQUESTED: "review_requested",
-    NotificationKind.REVIEW_DECIDED: "review_decided",
-}
+DEFAULT_SETTINGS = NotificationSettingsRead(mention=Delivery.DIGEST, digest_hours=24)
 # Where an invitation notification opens: the dashboard lists invitations to accept
 INVITATIONS_PATH = "/dashboard#invitations"
 BODY_LENGTH = 500  # of the text kept with a notification (e.g. a long comment)
@@ -68,19 +57,13 @@ async def update_settings(
         db.add(row)
     for name, value in data.model_dump(by_alias=False).items():
         setattr(row, name, value)
-    # Kinds no longer collected for a digest: nothing of theirs waits for one
-    no_digest = [
-        kind for kind, name in _SETTING_OF.items() if getattr(data, name) != Delivery.DIGEST
-    ]
-    await db.execute(
-        update(Notification)
-        .where(
-            Notification.user_id == user_id,
-            Notification.digest_pending,
-            Notification.kind.in_(no_digest),
+    if data.mention != Delivery.DIGEST:
+        # No more digests: nothing waits for one
+        await db.execute(
+            update(Notification)
+            .where(Notification.user_id == user_id, Notification.digest_pending)
+            .values(digest_pending=False)
         )
-        .values(digest_pending=False)
-    )
     await db.commit()
     return await get_settings(db, user_id)
 
@@ -104,10 +87,10 @@ async def notify(
     actor_id: uuid.UUID | None = None,
     send_email: Callable[[], None],
 ) -> None:
-    """Add a notification (the caller commits) and email it per the user's settings:
-    `send_email` now, in the next digest, or never."""
-    if kind in _SETTING_OF:
-        delivery = getattr(await get_settings(db, user_id), _SETTING_OF[kind])
+    """Add a notification (the caller commits) and email it: `send_email` now, or for a
+    mention as the user chose (now, in the next digest, or never)."""
+    if kind == NotificationKind.MENTION:
+        delivery = (await get_settings(db, user_id)).mention
     else:
         delivery = Delivery.IMMEDIATELY
     db.add(

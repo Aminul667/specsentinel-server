@@ -30,15 +30,11 @@ class UnreadCount(ApiModel):
 
 
 class NotificationSettingsRead(ApiModel):
-    """How you get each kind by email; everything also shows in the app.
-
-    Invitations aren't listed: their email carries the link to accept, so it's always sent.
-    """
+    """How you get mention emails. Everything else is emailed straight away, and everything
+    also shows in the app."""
 
     mention: Delivery
-    review_requested: Delivery
-    review_decided: Delivery
-    digest_hours: DigestHours
+    digest_hours: DigestHours  # how often the mention digest may come
 
 
 class NotificationSettingsUpdate(NotificationSettingsRead):

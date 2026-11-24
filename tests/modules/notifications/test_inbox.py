@@ -62,24 +62,16 @@ async def test_settings_and_digests(
 
     async with signed_in("rev@example.com") as rev:
         settings = (await rev.get("/v1/notifications/settings")).json()
-        assert settings == {
-            "mention": "digest",
-            "reviewRequested": "immediately",
-            "reviewDecided": "immediately",
-            "digestHours": 24,
-        }
-        # Never email review requests (still in the app)
-        response = await rev.put(
-            "/v1/notifications/settings", json={**settings, "reviewRequested": "never"}
-        )
-        assert response.json()["reviewRequested"] == "never"
+        assert settings == {"mention": "digest", "digestHours": 24}
         assert (
             await rev.put("/v1/notifications/settings", json={**settings, "digestHours": 2})
         ).status_code == 422
 
     outbox.clear()
+    # Review requests are always emailed straight away
     await client.post(f"{url}/submit", json={"reviewerIds": [str(ids["rev"])]})
-    assert outbox == []
+    assert [e.template_name for e in outbox] == ["review_requested"]
+    outbox.clear()
     for text in ("@Rev units?", "@Rev and EVID?"):
         await client.post(
             f"{url}/threads", json={"rowId": row_id, "body": text, "mentionIds": [str(ids["rev"])]}

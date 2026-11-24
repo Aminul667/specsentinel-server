@@ -47,7 +47,7 @@ async def mark_all_notifications_read(user: CurrentUserModelDep, db: DbSession) 
 async def get_notification_settings(
     user: CurrentUserModelDep, db: DbSession
 ) -> NotificationSettingsRead:
-    """How you get each kind of notification by email (they always show in the app)."""
+    """How you get mention emails (everything else is emailed straight away)."""
     return await inbox.get_settings(db, user.id)
 
 
@@ -55,5 +55,5 @@ async def get_notification_settings(
 async def update_notification_settings(
     data: NotificationSettingsUpdate, user: CurrentUserModelDep, db: DbSession
 ) -> NotificationSettingsRead:
-    """Choose immediately, in a digest or never for each kind, and how often digests come."""
+    """Choose mention emails immediately, in a digest or never, and how often digests come."""
     return await inbox.update_settings(db, user.id, data)
