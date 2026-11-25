@@ -5,6 +5,7 @@ from fastapi import APIRouter, Response
 from app.api.deps import CurrentUserModelDep, DbSession
 from app.modules.notifications import inbox
 from app.modules.notifications.schemas import (
+    NotificationFilter,
     NotificationList,
     NotificationSettingsRead,
     NotificationSettingsUpdate,
@@ -16,9 +17,11 @@ router = APIRouter(prefix="/notifications", tags=["notifications"], responses=ER
 
 
 @router.get("", response_model=NotificationList)
-async def list_notifications(user: CurrentUserModelDep, db: DbSession) -> NotificationList:
-    """Your latest notifications (newest first), with how many are unread."""
-    return await inbox.list_notifications(db, user.id)
+async def list_notifications(
+    user: CurrentUserModelDep, db: DbSession, show: NotificationFilter = "all"
+) -> NotificationList:
+    """Your latest notifications (newest first; all, unread or read), with how many are unread."""
+    return await inbox.list_notifications(db, user.id, show)
 
 
 @router.get("/unread-count", response_model=UnreadCount)

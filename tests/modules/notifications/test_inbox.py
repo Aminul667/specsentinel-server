@@ -37,6 +37,10 @@ async def test_review_requests_show_in_the_app_and_are_emailed(
         assert item["path"] == f"/specs/{spec['id']}/versions/1"
         assert (await rev.post(f"/v1/notifications/{item['id']}/read")).status_code == 204
         assert (await rev.get("/v1/notifications/unread-count")).json() == {"count": 0}
+        # Filtered: read or unread
+        read = (await rev.get("/v1/notifications", params={"show": "read"})).json()
+        unread = (await rev.get("/v1/notifications", params={"show": "unread"})).json()
+        assert ([i["id"] for i in read["items"]], unread["items"]) == ([item["id"]], [])
         # Deciding notifies the submitter
         await rev.post(f"{url}/decision", json={"decision": "approve"})
 

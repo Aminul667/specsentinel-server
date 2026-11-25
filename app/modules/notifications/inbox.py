@@ -19,6 +19,7 @@ from app.core.exceptions.app_error import AppError
 from app.modules.notifications.email import OutgoingEmail, get_email_sender
 from app.modules.notifications.models import Notification, NotificationSettings
 from app.modules.notifications.schemas import (
+    NotificationFilter,
     NotificationList,
     NotificationRead,
     NotificationSettingsRead,
@@ -120,15 +121,20 @@ async def unread_count(db: AsyncSession, user_id: uuid.UUID) -> int:
     return count or 0
 
 
-async def list_notifications(db: AsyncSession, user_id: uuid.UUID) -> NotificationList:
+async def list_notifications(
+    db: AsyncSession, user_id: uuid.UUID, show: NotificationFilter = "all"
+) -> NotificationList:
+    query = (
+        select(Notification, User.name)
+        .outerjoin(User, User.id == Notification.actor_id)
+        .where(Notification.user_id == user_id)
+    )
+    if show == "unread":
+        query = query.where(Notification.read_at.is_(None))
+    elif show == "read":
+        query = query.where(Notification.read_at.is_not(None))
     rows = (
-        await db.execute(
-            select(Notification, User.name)
-            .outerjoin(User, User.id == Notification.actor_id)
-            .where(Notification.user_id == user_id)
-            .order_by(Notification.created_at.desc())
-            .limit(LIST_LIMIT)
-        )
+        await db.execute(query.order_by(Notification.created_at.desc()).limit(LIST_LIMIT))
     ).all()
     return NotificationList(
         items=[

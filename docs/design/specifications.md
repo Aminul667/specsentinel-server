@@ -272,7 +272,7 @@ These states use the existing status colours: Draft (slate), In review (amber), 
 - **Setting per person, for mentions only** (`GET/PUT /notifications/settings`, Settings page): mention emails **immediately**, in a **digest** (the default) or **never** (always in the app). **Digest interval**: every hour, every 4 hours or **once a day (default)**. Review requests, decisions and invitations are always emailed straight away. No row in `notification_settings` means the defaults.
 - **Digests**: a job in the API process (every 5 minutes) emails a user, in one email, their unread notifications waiting for a digest once the oldest is older than their interval. Notifications read before then aren't emailed; each is in one digest at most (rows locked, so several servers don't send twice).
 - **Invitations** are always emailed (the email carries the link to accept). People who already have an account also get a notification, and the dashboard lists their open invitations (`GET /invitations/mine`, only once their email is verified) to accept there (`POST /invitations/{id}/accept`).
-- API: `GET /notifications` (latest 50 and the unread count), `GET /notifications/unread-count` (polled for the bell), `POST /notifications/{id}/read`, `POST /notifications/read-all`.
+- API: `GET /notifications?show=all|unread|read` (latest 50 of those, and the unread count), `GET /notifications/unread-count` (polled for the bell), `POST /notifications/{id}/read`, `POST /notifications/read-all`.
 
 ## B1a. Export (agreed and built)
 

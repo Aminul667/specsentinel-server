@@ -5,6 +5,9 @@ from typing import Literal
 from app.shared.enums import Delivery, NotificationKind
 from app.shared.schemas import ApiModel
 
+# Which notifications to list
+NotificationFilter = Literal["all", "unread", "read"]
+
 # How often a digest may be sent: every hour, every 4 hours or once a day
 DigestHours = Literal[1, 4, 24]
 
