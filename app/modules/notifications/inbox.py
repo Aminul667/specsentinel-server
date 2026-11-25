@@ -151,6 +151,10 @@ async def list_notifications(
             for notification, actor in rows
         ],
         unread_count=await unread_count(db, user_id),
+        total_count=await db.scalar(
+            select(func.count()).select_from(Notification).where(Notification.user_id == user_id)
+        )
+        or 0,
     )
 
 

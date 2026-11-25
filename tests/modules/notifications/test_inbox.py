@@ -41,6 +41,7 @@ async def test_review_requests_show_in_the_app_and_are_emailed(
         read = (await rev.get("/v1/notifications", params={"show": "read"})).json()
         unread = (await rev.get("/v1/notifications", params={"show": "unread"})).json()
         assert ([i["id"] for i in read["items"]], unread["items"]) == ([item["id"]], [])
+        assert (read["totalCount"], read["unreadCount"]) == (1, 0)
         # Deciding notifies the submitter
         await rev.post(f"{url}/decision", json={"decision": "approve"})
 

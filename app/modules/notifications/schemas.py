@@ -26,6 +26,7 @@ class NotificationRead(ApiModel):
 class NotificationList(ApiModel):
     items: list[NotificationRead]  # newest first
     unread_count: int  # all unread, not only those listed
+    total_count: int = 0  # all of them, read or not (so read = total - unread)
 
 
 class UnreadCount(ApiModel):
