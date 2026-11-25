@@ -5,6 +5,7 @@ from fastapi import APIRouter, Path, Query, Response
 
 from app.api.deps import CurrentUserModelDep, DbSession
 from app.modules.specs import service
+from app.modules.specs.compare import VersionComparison
 from app.modules.specs.content import RowId
 from app.modules.specs.schemas import (
     ColumnsUpdate,
@@ -112,6 +113,20 @@ async def get_version(
 ) -> SpecVersionRead:
     """One version of a specification with its content."""
     return await service.read_version(db, user.id, spec_id, number)
+
+
+@router.get("/specs/{spec_id}/versions/{number}/compare", response_model=VersionComparison)
+async def compare_versions(
+    spec_id: uuid.UUID,
+    number: Annotated[int, Path(ge=1)],
+    base: Annotated[
+        int, Query(ge=1, description="The version to compare with, e.g. the one before")
+    ],
+    user: CurrentUserModelDep,
+    db: DbSession,
+) -> VersionComparison:
+    """What changed between two versions: output, sources, columns, rows and cells, texts."""
+    return await service.compare_versions(db, user.id, spec_id, number, base)
 
 
 @router.put("/specs/{spec_id}/versions/{number}/output", response_model=SpecVersionRead)

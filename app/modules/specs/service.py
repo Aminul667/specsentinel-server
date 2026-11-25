@@ -13,6 +13,7 @@ from app.modules.auth.permissions import Permission, member_permissions
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import ProjectRef
 from app.modules.reviews.queries import version_reviews
+from app.modules.specs.compare import VersionComparison, compare
 from app.modules.specs.content import (
     CONTENT_SCHEMA_VERSION,
     MAX_ROWS,
@@ -713,3 +714,27 @@ async def update_texts(
             raise AppError(422, str(error)) from error
 
     return await _save_section(db, user_id, spec_id, number, None, change)
+
+
+async def compare_versions(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, base: int
+) -> VersionComparison:
+    """What changed from version `base` to version `number` (either may be the older one)."""
+    spec, study, _project, _access = await access.get_spec(db, user_id, spec_id)
+    if base == number:
+        raise AppError(422, "Pick another version to compare with.")
+    identifier = spec_identifier(study.number, spec.dataset_type)
+    contents: list[SpecContent] = []
+    for version_number in (base, number):
+        content = read_content((await load_version(db, spec.id, version_number)).content)
+        if content is None:
+            raise AppError(409, f"{version_label(identifier, version_number)} isn't set up yet.")
+        contents.append(content)
+    return compare(
+        contents[0],
+        contents[1],
+        base_number=base,
+        base_label=version_label(identifier, base),
+        number=number,
+        label=version_label(identifier, number),
+    )

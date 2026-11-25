@@ -218,7 +218,8 @@ A version number means a version that was released: rework during review doesn't
 - **Approved** versions are frozen forever: never edited or deleted.
 - **Deleting a draft**: owners can delete the latest version while it's a draft or has changes requested (e.g. a v2 started by mistake). The version before it becomes current again; deleting an unapproved v1 takes the specification back to not created yet. In review: not deletable (withdraw first, with the review workflow).
 - **Change note** (optional): written when submitting a version for review, shown in the versions table (`spec_versions.change_note`, from the latest submission that had one).
-- Built: the copy (`POST …/versions/next`), deleting drafts and the review workflow (B1b). Still to come: **Compare with vN**.
+- **Compare** (`GET …/versions/{n}/compare?base={m}`, anyone who can see it): what changed between two versions. Rows and columns are matched by id (kept by the copy), so a row with the same id is the same variable even if it moved or all its values changed. It lists output dataset fields and source datasets that changed; every column (added, removed, renamed or another type); every row in the newer order with removed rows put back where they were, each added, removed, changed (with its changed cells, old and new value) or unchanged, and whether it **moved** (the fewest rows that explain the new order: one row moved up isn't every row below it); texts before/after the table; and a summary of counts. Cells are compared in columns both versions have (an added or removed column is its own change). The app shows it as a page from the version (Compare with an earlier version).
+- Built: the copy (`POST …/versions/next`), deleting drafts, compare, and the review workflow (B1b).
 
 The states, in line with the list above and B1b:
 
