@@ -15,6 +15,7 @@ class PersonRead(ApiModel):
     user_id: uuid.UUID
     name: str
     email: str
+    image_url: str | None = None  # their picture (from Google sign-in for now), if any
 
 
 class ReviewerCandidate(PersonRead):

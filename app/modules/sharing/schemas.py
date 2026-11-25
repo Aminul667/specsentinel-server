@@ -40,6 +40,7 @@ class MemberRead(ApiModel):
     user_id: uuid.UUID
     name: str
     email: str
+    image_url: str | None = None  # their picture, if any
     role: MemberRole
     added_at: datetime
 

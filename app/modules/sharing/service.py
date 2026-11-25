@@ -198,6 +198,7 @@ async def list_members(
                 user_id=user.id,
                 name=user.name,
                 email=user.email,
+                image_url=user.image_url,
                 role=member.role,
                 added_at=member.created_at,
             )

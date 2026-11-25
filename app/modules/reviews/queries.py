@@ -28,7 +28,10 @@ async def people(db: AsyncSession, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, 
         return {}
     users = (await db.scalars(select(User).where(User.id.in_(user_ids)))).all()
     return {
-        user.id: PersonRead(user_id=user.id, name=user.name, email=user.email) for user in users
+        user.id: PersonRead(
+            user_id=user.id, name=user.name, email=user.email, image_url=user.image_url
+        )
+        for user in users
     }
 
 
