@@ -124,7 +124,7 @@ async def test_marks_carry_over_to_the_next_approved_version(
 ) -> None:
     spec, _ids, url, rows = await approved_spec(client, db, make_user)
     await client.patch(f"{url}/workspace/marks", json={"rowIds": rows, "status": "done"})
-    await client.patch(f"{url}/workspace/marks", json={"rowIds": rows[1:], "color": "lime"})
+    await client.patch(f"{url}/workspace/marks", json={"rowIds": rows[1:], "color": "plum"})
 
     # v2 changes the second row, then is approved
     versions = f"/v1/specs/{spec['id']}/versions"
@@ -137,7 +137,7 @@ async def test_marks_carry_over_to_the_next_approved_version(
     assert workspace["copiedFrom"] == 1
     marks = {mark["rowId"]: (mark["status"], mark["color"]) for mark in workspace["marks"]}
     # Unchanged: still done; changed: back to To do, its colour kept
-    assert marks == {rows[0]: ("done", None), rows[1]: ("todo", "lime")}
+    assert marks == {rows[0]: ("done", None), rows[1]: ("todo", "plum")}
     # Copied once only
     await client.patch(
         f"{versions}/2/workspace/marks", json={"rowIds": rows, "color": None, "status": "todo"}
