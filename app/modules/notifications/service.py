@@ -191,6 +191,27 @@ class Notifier:
             )
         )
 
+    def assigned_email(
+        self, *, to: str, name: str, assigner: str, role: str, label: str, path: str
+    ) -> None:
+        link = frontend_link(path)
+        self._queue(
+            OutgoingEmail(
+                to=to,
+                subject=f"{assigner} assigned you as {role} on {label}",
+                template_name="assigned",
+                context={
+                    "name": name,
+                    "assigner": assigner,
+                    "role": role,
+                    "label": label,
+                    "link": link,
+                },
+                text=f"Hi {name},\n\n{assigner} assigned you as {role} on {label}, an approved "
+                f"specification. Open your workspace to track each variable: {link}",
+            )
+        )
+
     def review_decided_email(
         self,
         *,

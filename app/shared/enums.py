@@ -87,6 +87,7 @@ class NotificationKind(StrEnum):
     REVIEW_REQUESTED = "review_requested"
     REVIEW_DECIDED = "review_decided"
     INVITATION = "invitation"
+    ASSIGNED = "assigned"  # to work on an approved version (main or QC programmer)
 
 
 class Delivery(StrEnum):
@@ -95,3 +96,19 @@ class Delivery(StrEnum):
     IMMEDIATELY = "immediately"
     DIGEST = "digest"
     NEVER = "never"
+
+
+class AssignmentRole(StrEnum):
+    """What someone is assigned to do with an approved specification version."""
+
+    MAIN_PROGRAMMER = "main_programmer"
+    QC_PROGRAMMER = "qc_programmer"
+
+
+class RowStatus(StrEnum):
+    """Where a variable stands in someone's own workspace (each status has a fixed colour)."""
+
+    TODO = "todo"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
+    BLOCKED = "blocked"

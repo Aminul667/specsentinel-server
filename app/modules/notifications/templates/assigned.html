@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "_components.html" as ui %}
+
+{% block title %}You're the {{ role }} on {{ label }}{% endblock %}
+{% block preheader %}{{ assigner }} assigned you as {{ role }} on {{ label }}, an approved specification.{% endblock %}
+{% block eyebrow %}New assignment{% endblock %}
+{% block headline %}You're the {{ role }} on {{ label }}{% endblock %}
+
+{% block content %}
+<p style="margin:0 0 24px;">Hi {{ name }}, {{ assigner }} assigned you as <strong>{{ role }}</strong> on <strong>{{ label }}</strong>. It's approved, so it won't change. Open your workspace to track each variable as you derive it: mark it in progress, done or blocked, colour it and add notes. Your workspace is yours alone.</p>
+
+{{ ui.button(link, "Open your workspace") }}
+
+{{ ui.link_fallback(link) }}
+{% endblock %}
+
+{% block footer_reason %}You're receiving this because {{ assigner }} assigned you to a specification on {{ app_name }}.{% endblock %}

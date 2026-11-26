@@ -274,6 +274,15 @@ These states use the existing status colours: Draft (slate), In review (amber), 
 - **Invitations** are always emailed (the email carries the link to accept). People who already have an account also get a notification, and the dashboard lists their open invitations (`GET /invitations/mine`, only once their email is verified) to accept there (`POST /invitations/{id}/accept`).
 - API: `GET /notifications?show=all|unread|read` (latest 50 of those, and the unread count), `GET /notifications/unread-count` (polled for the bell), `POST /notifications/{id}/read`, `POST /notifications/read-all`.
 
+## B1e. Programming an approved version: assignments and workspaces (agreed and built)
+
+Once a version is approved, programmers derive the dataset from it.
+
+- **Assignments** (`GET/PUT …/versions/{n}/assignments`): the **owner** picks the **main programmers** and **QC programmers** of an approved version, **only among people who already have access** to the specification. It's a label of responsibility, not access: nobody's role changes and nobody is invited (access stays the owner's job, through sharing). The newly assigned get an email and a notification linking to their workspace (`assigned`). Anyone who can see the version sees who's assigned; **owners also see each person's progress counts** (to do, in progress, done, blocked), never their marks.
+- **Workspace** (`GET …/versions/{n}/workspace`, `PATCH …/workspace/marks`): **everyone with access has their own, private one** per approved version (owner, editors, reviewers, viewers, programmers alike); no one else sees it. It's the approved table, read-only, where they select rows and give each a **status** (To do, In progress, Done, Blocked: fixed colours, reserved for them), an optional **row colour** (a preset or any custom colour, except ones too close to the status colours) and an optional **note**. Stored as `row_marks` (version, user, row id); a row with none is To do. Not on drafts: 409.
+- **Next version**: the first time someone opens their workspace on a newer approved version, their marks are copied from the last approved version they marked (`workspace_starts` records it, so it happens once). Unchanged rows keep their status; changed rows go back to To do (keeping colour and note); removed rows are left behind.
+- **Groups** of rows (Dosing, PK concentration…) are planned, not built.
+
 ## B1a. Export (agreed and built)
 
 `GET /v1/specs/{id}/versions/{n}/export?format=xlsx|docx|pdf` (export permission: viewer and up; 60 per hour per client) returns one version as a file named after it (`SPEC-1001-PPK-v2.xlsx`). Built on the server ([app/modules/exports/](../../app/modules/exports/)): `document.py` turns a version into a format-neutral `ExportDocument`; `excel.py`, `word.py` and `pdf.py` write it. Every export is recorded in `spec_exports` (who, which version, which format, when).

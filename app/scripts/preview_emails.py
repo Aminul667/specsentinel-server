@@ -123,6 +123,19 @@ def _samples(to: str) -> list[OutgoingEmail]:
         ),
         OutgoingEmail(
             to=to,
+            subject="Ann assigned you as QC programmer on SPEC-1001-PPK-v2",
+            template_name="assigned",
+            context={
+                "name": "Ben",
+                "assigner": "Ann",
+                "role": "QC programmer",
+                "label": "SPEC-1001-PPK-v2",
+                "link": frontend_link("/specs/preview/versions/2/workspace"),
+            },
+            text="Preview of the assignment email.",
+        ),
+        OutgoingEmail(
+            to=to,
             subject="Ben requested changes to SPEC-1001-PPK-v2",
             template_name="review_decided",
             context={
