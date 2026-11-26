@@ -10,7 +10,7 @@ from app.modules.programming.schemas import (
     AssignmentRead,
     AssignmentsUpdate,
     MarksUpdate,
-    WorkspaceRead,
+    MyWorkspaceRead,
 )
 from app.shared.schemas import ERROR_RESPONSES
 
@@ -20,10 +20,10 @@ VersionNumber = Annotated[int, Path(ge=1)]
 VERSION = "/specs/{spec_id}/versions/{number}"
 
 
-@router.get(VERSION + "/workspace", response_model=WorkspaceRead)
+@router.get(VERSION + "/workspace", response_model=MyWorkspaceRead)
 async def get_my_workspace(
     spec_id: uuid.UUID, number: VersionNumber, user: CurrentUserModelDep, db: DbSession
-) -> WorkspaceRead:
+) -> MyWorkspaceRead:
     """Your own private marks on an approved version: each variable's status, colour and note.
 
     The first time, they're carried over from the last approved version you marked (rows that
@@ -32,14 +32,14 @@ async def get_my_workspace(
     return await service.my_workspace(db, user.id, spec_id, number)
 
 
-@router.patch(VERSION + "/workspace/marks", response_model=WorkspaceRead)
+@router.patch(VERSION + "/workspace/marks", response_model=MyWorkspaceRead)
 async def update_my_marks(
     spec_id: uuid.UUID,
     number: VersionNumber,
     data: MarksUpdate,
     user: CurrentUserModelDep,
     db: DbSession,
-) -> WorkspaceRead:
+) -> MyWorkspaceRead:
     """Set the status, colour or note of rows in your own workspace (fields left out are kept)."""
     return await service.update_marks(db, user.id, spec_id, number, data)
 

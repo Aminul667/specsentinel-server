@@ -44,7 +44,7 @@ class RowMarkRead(ApiModel):
     updated_at: datetime
 
 
-class WorkspaceRead(ApiModel):
+class MyWorkspaceRead(ApiModel):
     """Your own marks on an approved version (rows without one are To do, no colour, no note)."""
 
     marks: list[RowMarkRead]

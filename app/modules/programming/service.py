@@ -16,9 +16,9 @@ from app.modules.programming.schemas import (
     AssignmentRead,
     AssignmentsUpdate,
     MarksUpdate,
+    MyWorkspaceRead,
     RowMarkRead,
     StatusCounts,
-    WorkspaceRead,
 )
 from app.modules.reviews.queries import people, version_path
 from app.modules.specs.content import SpecContent, read_content
@@ -126,7 +126,7 @@ async def _carry_over(db: AsyncSession, approved: _Approved, user_id: uuid.UUID)
 
 async def _workspace_read(
     db: AsyncSession, approved: _Approved, user_id: uuid.UUID
-) -> WorkspaceRead:
+) -> MyWorkspaceRead:
     marks = (
         await db.scalars(
             select(RowMark).where(
@@ -135,7 +135,7 @@ async def _workspace_read(
         )
     ).all()
     start = await db.get(WorkspaceStart, (approved.version.id, user_id))
-    return WorkspaceRead(
+    return MyWorkspaceRead(
         marks=[
             RowMarkRead(
                 row_id=mark.row_id,
@@ -153,7 +153,7 @@ async def _workspace_read(
 
 async def my_workspace(
     db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int
-) -> WorkspaceRead:
+) -> MyWorkspaceRead:
     """Your own marks on an approved version (carried over from the last one the first time)."""
     approved = await _approved(db, user_id, spec_id, number)
     await _carry_over(db, approved, user_id)
@@ -162,7 +162,7 @@ async def my_workspace(
 
 async def update_marks(
     db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: MarksUpdate
-) -> WorkspaceRead:
+) -> MyWorkspaceRead:
     approved = await _approved(db, user_id, spec_id, number)
     await _carry_over(db, approved, user_id)
     known = {row.id for row in approved.content.rows}
