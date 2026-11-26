@@ -21,6 +21,7 @@ Tracked technical debt and follow-up work.
 
 ## Features (not started)
 
+- [ ] **NEXT: design discussion on the NONMEM content of a specification** (design doc part B: B2 content format, B3 consistency hints, B5 PopPK template, B6 open questions). Agree what a variable means to NONMEM: its NONMEM name, kept or dropped (`=DROP`), aliases, required items (`ID`, `TIME`, `DV`…), name rules. It unlocks the `$INPUT` export, consistency checks, the PopPK template and a Number column type. Start with a short list of questions for the user.
 - [ ] Library (global + workspace): reusable variables, derivations and codelists
 - [ ] Spec templates + NONMEM profile (to be discussed: design doc part B)
 - [ ] Configurable columns (standard column sets)
