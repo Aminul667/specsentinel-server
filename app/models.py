@@ -8,7 +8,7 @@ from app.modules.auth.models import AuthIdentity, AuthToken, RefreshToken
 from app.modules.comments.models import SpecComment, SpecCommentMention, SpecCommentThread
 from app.modules.exports.models import SpecExport
 from app.modules.notifications.models import Notification, NotificationSettings
-from app.modules.programming.models import RowMark, SpecAssignment, WorkspaceStart
+from app.modules.programming.models import RowGroup, RowMark, SpecAssignment, WorkspaceStart
 from app.modules.projects.models import Project, ProjectMember
 from app.modules.reviews.models import SpecReview, SpecReviewInvitee, SpecReviewReviewer
 from app.modules.sharing.models import Invitation
@@ -27,6 +27,7 @@ __all__ = [
     "Project",
     "ProjectMember",
     "RefreshToken",
+    "RowGroup",
     "RowMark",
     "Spec",
     "SpecAssignment",

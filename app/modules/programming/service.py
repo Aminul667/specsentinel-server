@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import partial
 
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.app_error import AppError
@@ -11,12 +11,16 @@ from app.modules import access
 from app.modules.auth.permissions import Permission
 from app.modules.notifications.inbox import notify
 from app.modules.notifications.service import Notifier
-from app.modules.programming.models import RowMark, SpecAssignment, WorkspaceStart
+from app.modules.programming.models import RowGroup, RowMark, SpecAssignment, WorkspaceStart
 from app.modules.programming.schemas import (
+    MAX_GROUPS,
     AssignmentRead,
     AssignmentsUpdate,
     MarksUpdate,
     MyWorkspaceRead,
+    RowGroupCreate,
+    RowGroupRead,
+    RowGroupUpdate,
     RowMarkRead,
     StatusCounts,
 )
@@ -75,21 +79,32 @@ def _counts(content: SpecContent, statuses: dict[str, RowStatus]) -> StatusCount
 # --- Your workspace ----------------------------------------------------------------------
 
 
+def _mine(
+    model: type[RowMark] | type[RowGroup], approved: _Approved, user_id: uuid.UUID
+) -> ColumnElement[bool]:
+    """Rows of a workspace table that belong to this person's workspace on this version."""
+    return (model.version_id == approved.version.id) & (model.user_id == user_id)
+
+
 async def _carry_over(db: AsyncSession, approved: _Approved, user_id: uuid.UUID) -> None:
-    """The first time someone opens a version's workspace: copy their marks from the latest
-    earlier approved version they marked. Rows that changed go back to To do (keeping their
-    colour and note); rows that were removed are left behind."""
+    """The first time someone opens a version's workspace: copy their marks and groups from the
+    latest earlier approved version they marked or grouped. Rows that changed go back to To do
+    (keeping their colour, note and group); rows that were removed are left behind."""
     if await db.get(WorkspaceStart, (approved.version.id, user_id)):
         return
+    used = (
+        select(RowMark.version_id)
+        .where(RowMark.user_id == user_id)
+        .union(select(RowGroup.version_id).where(RowGroup.user_id == user_id))
+    )
     earlier = (
         await db.execute(
             select(SpecVersion)
-            .join(RowMark, RowMark.version_id == SpecVersion.id)
             .where(
                 SpecVersion.spec_id == approved.spec.id,
                 SpecVersion.number < approved.version.number,
                 SpecVersion.status == SpecVersionStatus.APPROVED,
-                RowMark.user_id == user_id,
+                SpecVersion.id.in_(used),
             )
             .order_by(SpecVersion.number.desc())
             .limit(1)
@@ -99,6 +114,20 @@ async def _carry_over(db: AsyncSession, approved: _Approved, user_id: uuid.UUID)
     old_content = read_content(earlier.content) if earlier else None
     if earlier and old_content:
         copied_from = earlier.number
+        groups: dict[uuid.UUID, uuid.UUID] = {}  # old group id -> its copy's
+        for group in (
+            await db.scalars(
+                select(RowGroup)
+                .where(RowGroup.version_id == earlier.id, RowGroup.user_id == user_id)
+                .order_by(RowGroup.created_at)
+            )
+        ).all():
+            copy = RowGroup(
+                version_id=approved.version.id, user_id=user_id, name=group.name, color=group.color
+            )
+            db.add(copy)
+            await db.flush()
+            groups[group.id] = copy.id
         old_values = {row.id: row.values for row in old_content.rows}
         new_values = {row.id: row.values for row in approved.content.rows}
         marks = (
@@ -118,6 +147,7 @@ async def _carry_over(db: AsyncSession, approved: _Approved, user_id: uuid.UUID)
                     status=RowStatus.TODO if changed else mark.status,
                     color=mark.color,
                     note=mark.note,
+                    group_id=groups.get(mark.group_id) if mark.group_id else None,
                 )
             )
     db.add(WorkspaceStart(version_id=approved.version.id, user_id=user_id, copied_from=copied_from))
@@ -127,11 +157,12 @@ async def _carry_over(db: AsyncSession, approved: _Approved, user_id: uuid.UUID)
 async def _workspace_read(
     db: AsyncSession, approved: _Approved, user_id: uuid.UUID
 ) -> MyWorkspaceRead:
-    marks = (
+    marks = (await db.scalars(select(RowMark).where(_mine(RowMark, approved, user_id)))).all()
+    groups = (
         await db.scalars(
-            select(RowMark).where(
-                RowMark.version_id == approved.version.id, RowMark.user_id == user_id
-            )
+            select(RowGroup)
+            .where(_mine(RowGroup, approved, user_id))
+            .order_by(RowGroup.created_at, RowGroup.name)
         )
     ).all()
     start = await db.get(WorkspaceStart, (approved.version.id, user_id))
@@ -142,45 +173,62 @@ async def _workspace_read(
                 status=mark.status,
                 color=mark.color,
                 note=mark.note,
+                group_id=mark.group_id,
                 updated_at=mark.updated_at,
             )
             for mark in marks
+        ],
+        groups=[
+            RowGroupRead(
+                id=group.id, name=group.name, color=group.color, created_at=group.created_at
+            )
+            for group in groups
         ],
         counts=_counts(approved.content, {mark.row_id: mark.status for mark in marks}),
         copied_from=start.copied_from if start else None,
     )
 
 
+async def _opened(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int
+) -> _Approved:
+    """An approved version whose workspace the user is changing (carried over first)."""
+    approved = await _approved(db, user_id, spec_id, number)
+    await _carry_over(db, approved, user_id)
+    return approved
+
+
 async def my_workspace(
     db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int
 ) -> MyWorkspaceRead:
     """Your own marks on an approved version (carried over from the last one the first time)."""
-    approved = await _approved(db, user_id, spec_id, number)
-    await _carry_over(db, approved, user_id)
+    approved = await _opened(db, user_id, spec_id, number)
     return await _workspace_read(db, approved, user_id)
 
 
-async def update_marks(
-    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: MarksUpdate
-) -> MyWorkspaceRead:
-    approved = await _approved(db, user_id, spec_id, number)
-    await _carry_over(db, approved, user_id)
+async def _set_marks(
+    db: AsyncSession,
+    approved: _Approved,
+    user_id: uuid.UUID,
+    row_ids: list[str],
+    changes: dict[str, object],
+) -> None:
+    """Apply `changes` (status, color, note, group_id) to these rows' marks, making the ones
+    missing; marks left with nothing (To do, no colour, no note, no group) are dropped."""
     known = {row.id for row in approved.content.rows}
-    if not set(data.row_ids) <= known:
+    if not set(row_ids) <= known:
         raise AppError(422, "Some of those rows aren't in this version.")
     existing = {
         mark.row_id: mark
         for mark in (
             await db.scalars(
                 select(RowMark).where(
-                    RowMark.version_id == approved.version.id,
-                    RowMark.user_id == user_id,
-                    RowMark.row_id.in_(data.row_ids),
+                    _mine(RowMark, approved, user_id), RowMark.row_id.in_(row_ids)
                 )
             )
         ).all()
     }
-    for row_id in dict.fromkeys(data.row_ids):
+    for row_id in dict.fromkeys(row_ids):
         mark = existing.get(row_id)
         if mark is None:
             mark = RowMark(
@@ -190,23 +238,110 @@ async def update_marks(
                 status=RowStatus.TODO,
             )
             db.add(mark)
-        if "status" in data.model_fields_set:
-            mark.status = data.status or RowStatus.TODO
-        if "color" in data.model_fields_set:
-            mark.color = data.color
-        if "note" in data.model_fields_set:
-            mark.note = data.note
+        for field, value in changes.items():
+            setattr(mark, field, value)
     await db.flush()
-    # A mark back to To do with no colour and no note is the same as none
     await db.execute(
         delete(RowMark).where(
-            RowMark.version_id == approved.version.id,
-            RowMark.user_id == user_id,
+            _mine(RowMark, approved, user_id),
             RowMark.status == RowStatus.TODO,
             RowMark.color.is_(None),
             RowMark.note.is_(None),
+            RowMark.group_id.is_(None),
         )
     )
+
+
+async def _group(
+    db: AsyncSession, approved: _Approved, user_id: uuid.UUID, group_id: uuid.UUID
+) -> RowGroup:
+    """One of the user's groups in this workspace (404 otherwise)."""
+    group = await db.get(RowGroup, group_id)
+    if group is None or group.version_id != approved.version.id or group.user_id != user_id:
+        raise AppError(404, "That group isn't in your workspace.")
+    return group
+
+
+async def _check_name_free(
+    db: AsyncSession, approved: _Approved, user_id: uuid.UUID, name: str, but: uuid.UUID | None
+) -> None:
+    """409 if another of the user's groups here already has this name."""
+    query = select(RowGroup.id).where(_mine(RowGroup, approved, user_id), RowGroup.name == name)
+    if but:
+        query = query.where(RowGroup.id != but)
+    if await db.scalar(query):
+        raise AppError(409, f"You already have a group called “{name}”.")
+
+
+async def update_marks(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: MarksUpdate
+) -> MyWorkspaceRead:
+    approved = await _opened(db, user_id, spec_id, number)
+    changes: dict[str, object] = {}
+    if "status" in data.model_fields_set:
+        changes["status"] = data.status or RowStatus.TODO
+    if "color" in data.model_fields_set:
+        changes["color"] = data.color
+    if "note" in data.model_fields_set:
+        changes["note"] = data.note
+    if "group_id" in data.model_fields_set:
+        if data.group_id:
+            await _group(db, approved, user_id, data.group_id)
+        changes["group_id"] = data.group_id
+    await _set_marks(db, approved, user_id, data.row_ids, changes)
+    await db.commit()
+    return await _workspace_read(db, approved, user_id)
+
+
+async def create_group(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, data: RowGroupCreate
+) -> MyWorkspaceRead:
+    """A new group in your workspace, with the rows picked moved into it."""
+    approved = await _opened(db, user_id, spec_id, number)
+    count = await db.scalar(select(func.count()).where(_mine(RowGroup, approved, user_id)))
+    if (count or 0) >= MAX_GROUPS:
+        raise AppError(409, f"A workspace can have {MAX_GROUPS} groups at most.")
+    await _check_name_free(db, approved, user_id, data.name, None)
+    group = RowGroup(
+        version_id=approved.version.id, user_id=user_id, name=data.name, color=data.color
+    )
+    db.add(group)
+    await db.flush()
+    if data.row_ids:
+        await _set_marks(db, approved, user_id, data.row_ids, {"group_id": group.id})
+    await db.commit()
+    return await _workspace_read(db, approved, user_id)
+
+
+async def update_group(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    spec_id: uuid.UUID,
+    number: int,
+    group_id: uuid.UUID,
+    data: RowGroupUpdate,
+) -> MyWorkspaceRead:
+    approved = await _opened(db, user_id, spec_id, number)
+    group = await _group(db, approved, user_id, group_id)
+    if data.name is not None:
+        await _check_name_free(db, approved, user_id, data.name, group.id)
+        group.name = data.name
+    if data.color is not None:
+        group.color = data.color
+    await db.commit()
+    return await _workspace_read(db, approved, user_id)
+
+
+async def delete_group(
+    db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, group_id: uuid.UUID
+) -> MyWorkspaceRead:
+    """Delete a group: its rows stay in the table, just no longer grouped."""
+    approved = await _opened(db, user_id, spec_id, number)
+    group = await _group(db, approved, user_id, group_id)
+    rows = (await db.scalars(select(RowMark.row_id).where(RowMark.group_id == group.id))).all()
+    if rows:
+        await _set_marks(db, approved, user_id, list(rows), {"group_id": None})
+    await db.delete(group)
     await db.commit()
     return await _workspace_read(db, approved, user_id)
 

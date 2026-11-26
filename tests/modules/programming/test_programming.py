@@ -125,6 +125,9 @@ async def test_marks_carry_over_to_the_next_approved_version(
     spec, _ids, url, rows = await approved_spec(client, db, make_user)
     await client.patch(f"{url}/workspace/marks", json={"rowIds": rows, "status": "done"})
     await client.patch(f"{url}/workspace/marks", json={"rowIds": rows[1:], "color": "plum"})
+    await client.post(
+        f"{url}/workspace/groups", json={"name": "Covariates", "color": "teal", "rowIds": rows[1:]}
+    )
 
     # v2 changes the second row, then is approved
     versions = f"/v1/specs/{spec['id']}/versions"
@@ -138,8 +141,72 @@ async def test_marks_carry_over_to_the_next_approved_version(
     marks = {mark["rowId"]: (mark["status"], mark["color"]) for mark in workspace["marks"]}
     # Unchanged: still done; changed: back to To do, its colour kept
     assert marks == {rows[0]: ("done", None), rows[1]: ("todo", "plum")}
+    # Groups come along, with their rows
+    [group] = workspace["groups"]
+    assert (group["name"], group["color"]) == ("Covariates", "teal")
+    grouped = {mark["rowId"]: mark["groupId"] for mark in workspace["marks"]}
+    assert grouped == {rows[0]: None, rows[1]: group["id"]}
     # Copied once only
+    await client.delete(f"{versions}/2/workspace/groups/{group['id']}")
     await client.patch(
         f"{versions}/2/workspace/marks", json={"rowIds": rows, "color": None, "status": "todo"}
     )
     assert (await client.get(f"{versions}/2/workspace")).json()["marks"] == []
+
+
+async def test_groups_in_your_own_workspace(
+    client: httpx.AsyncClient, db: AsyncSession, make_user: UserFactory
+) -> None:
+    _spec, _ids, url, rows = await approved_spec(client, db, make_user)
+    groups = f"{url}/workspace/groups"
+
+    # A group with both rows; a row is in one group at most, so a second group takes one over
+    first = await client.post(groups, json={"name": " Dosing ", "color": "sky", "rowIds": rows})
+    assert first.status_code == 201, first.text
+    [dosing] = first.json()["groups"]
+    assert dosing["name"] == "Dosing"
+    second = (
+        await client.post(groups, json={"name": "Time", "color": "#7c3aed", "rowIds": rows[1:]})
+    ).json()
+    time = second["groups"][1]
+    assert {m["rowId"]: m["groupId"] for m in second["marks"]} == {
+        rows[0]: dosing["id"],
+        rows[1]: time["id"],
+    }
+    # Grouping alone keeps rows To do
+    assert second["counts"]["todo"] == 2
+
+    # Names are unique in a workspace; rename and recolour
+    taken = await client.post(groups, json={"name": "Dosing", "color": "pink"})
+    assert taken.status_code == 409
+    renamed = await client.patch(f"{groups}/{time['id']}", json={"name": "Times", "color": "plum"})
+    assert (renamed.json()["groups"][1]["name"], renamed.json()["groups"][1]["color"]) == (
+        "Times",
+        "plum",
+    )
+    clash = await client.patch(f"{groups}/{time['id']}", json={"name": "Dosing"})
+    assert clash.status_code == 409
+
+    # Moving a row and taking it out of its group, through the marks
+    moved = await client.patch(
+        f"{url}/workspace/marks", json={"rowIds": rows[1:], "groupId": dosing["id"]}
+    )
+    assert {m["groupId"] for m in moved.json()["marks"]} == {dosing["id"]}
+    out = await client.patch(f"{url}/workspace/marks", json={"rowIds": rows[:1], "groupId": None})
+    assert [m["rowId"] for m in out.json()["marks"]] == rows[1:]
+
+    # Deleting a group keeps its rows' marks, ungrouped
+    await client.patch(f"{url}/workspace/marks", json={"rowIds": rows[1:], "status": "done"})
+    deleted = (await client.delete(f"{groups}/{dosing['id']}")).json()
+    assert [g["name"] for g in deleted["groups"]] == ["Times"]
+    assert [(m["status"], m["groupId"]) for m in deleted["marks"]] == [("done", None)]
+
+    # Only your own groups
+    async with signed_in("vic@example.com") as vic:
+        assert (await vic.get(f"{url}/workspace")).json()["groups"] == []
+        theirs = await vic.patch(f"{groups}/{time['id']}", json={"name": "Mine"})
+        assert theirs.status_code == 404
+        wrong = await vic.patch(
+            f"{url}/workspace/marks", json={"rowIds": rows, "groupId": time["id"]}
+        )
+        assert wrong.status_code == 404

@@ -11,6 +11,8 @@ from app.modules.programming.schemas import (
     AssignmentsUpdate,
     MarksUpdate,
     MyWorkspaceRead,
+    RowGroupCreate,
+    RowGroupUpdate,
 )
 from app.shared.schemas import ERROR_RESPONSES
 
@@ -40,8 +42,49 @@ async def update_my_marks(
     user: CurrentUserModelDep,
     db: DbSession,
 ) -> MyWorkspaceRead:
-    """Set the status, colour or note of rows in your own workspace (fields left out are kept)."""
+    """Set the status, colour, note or group of rows in your own workspace (fields left out
+    are kept)."""
     return await service.update_marks(db, user.id, spec_id, number, data)
+
+
+@router.post(VERSION + "/workspace/groups", response_model=MyWorkspaceRead, status_code=201)
+async def create_my_group(
+    spec_id: uuid.UUID,
+    number: VersionNumber,
+    data: RowGroupCreate,
+    user: CurrentUserModelDep,
+    db: DbSession,
+) -> MyWorkspaceRead:
+    """Create a group in your own workspace (a name and a colour), optionally with rows in it.
+
+    Rows already in another group move to this one.
+    """
+    return await service.create_group(db, user.id, spec_id, number, data)
+
+
+@router.patch(VERSION + "/workspace/groups/{group_id}", response_model=MyWorkspaceRead)
+async def update_my_group(
+    spec_id: uuid.UUID,
+    number: VersionNumber,
+    group_id: uuid.UUID,
+    data: RowGroupUpdate,
+    user: CurrentUserModelDep,
+    db: DbSession,
+) -> MyWorkspaceRead:
+    """Rename or recolour one of your groups."""
+    return await service.update_group(db, user.id, spec_id, number, group_id, data)
+
+
+@router.delete(VERSION + "/workspace/groups/{group_id}", response_model=MyWorkspaceRead)
+async def delete_my_group(
+    spec_id: uuid.UUID,
+    number: VersionNumber,
+    group_id: uuid.UUID,
+    user: CurrentUserModelDep,
+    db: DbSession,
+) -> MyWorkspaceRead:
+    """Delete one of your groups: its rows stay in your workspace, no longer grouped."""
+    return await service.delete_group(db, user.id, spec_id, number, group_id)
 
 
 @router.get(VERSION + "/assignments", response_model=list[AssignmentRead])
