@@ -71,7 +71,7 @@ Run `uv run poe check` before considering work done. **After adding, moving or r
   - Colours come from [email_theme.py](app/modules/notifications/email_theme.py) (`colors.primary`…), never hex in templates. They mirror the client's `globals.css` tokens in hex (email clients can't read oklch/CSS variables): **when a token changes in the client, update it there too.**
   - Every new template needs a plain-text `text=` version and an entry in `app/scripts/preview_emails.py` and `tests/modules/notifications/test_email_templates.py`.
 - **Middleware**, in request order: request ID + access log → CORS (only `FRONTEND_URL`) → Origin check (CSRF) → session (Google sign-in state only) → rate limit (slowapi, Redis).
-- **Rate limits:** `@limiter.limit("10/15 minutes")` on the route, which must accept `request: Request`. Named limits are in [app/core/rate_limit.py](app/core/rate_limit.py).
+- **Rate limits:** `@limiter.limit("10/15 minutes")` on the route, which must accept `request: Request`. Named limits are in [app/core/rate_limit.py](app/core/rate_limit.py). `limiter.limit` counts per URL, so a route with an id in its path (`/specs/{id}/…`) needs a shared limit instead (`invitations_limit`, `exports_limit`), which counts per client across all ids and routes using it.
 
 ## Conventions
 

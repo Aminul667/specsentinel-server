@@ -21,9 +21,9 @@ Tracked technical debt and follow-up work.
 
 ## Features (not started)
 
-- [ ] Library (global + workspace) — `app/modules/library/`
-- [ ] Spec templates + NONMEM profile — `app/modules/spec_templates/`
-- [ ] Configurable columns — `app/modules/columns/`
+- [ ] Library (global + workspace): reusable variables, derivations and codelists
+- [ ] Spec templates + NONMEM profile (to be discussed: design doc part B)
+- [ ] Configurable columns (standard column sets)
 - [ ] Exports: the `$INPUT` line (Word, Excel and PDF are built) — `app/modules/exports/`
 - [ ] Compare a version with an earlier one
 

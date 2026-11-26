@@ -1,7 +1,8 @@
 """Rate limiting (replaces `globalRateLimiter.ts` and `createRateLimiter.ts`).
 
 - Every route gets `RATE_LIMIT_DEFAULT` (per client IP) through `SlowAPIMiddleware`.
-- Stricter limits per route with the decorator. The route must accept `request: Request`:
+- Stricter limits per route with the decorator. The route must accept `request: Request`.
+  Routes with ids in their path use a shared limit (below), or each id gets its own count:
 
     @router.post("/login")
     @limiter.limit("10/15 minutes")
@@ -29,3 +30,9 @@ AUTH_EMAIL_LIMIT = "5/hour"  # resend verification, forgot password
 AUTH_REFRESH_LIMIT = "60/minute"
 SHARE_INVITE_LIMIT = "30/hour"  # invitation emails sent by one client
 EXPORT_LIMIT = "60/hour"  # specification files built by one client
+
+# For routes with ids in their path (/specs/{id}/...): `limiter.limit` counts per URL, so each
+# specification would get its own allowance. These count per client across all of them, and
+# across every route using the same decorator.
+invitations_limit = limiter.shared_limit(SHARE_INVITE_LIMIT, scope="invitations")
+exports_limit = limiter.shared_limit(EXPORT_LIMIT, scope="exports")

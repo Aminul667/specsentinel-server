@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Request
 
 from app.api.deps import CurrentUserModelDep, DbSession
-from app.core.rate_limit import SHARE_INVITE_LIMIT, limiter
+from app.core.rate_limit import invitations_limit
 from app.modules.notifications.service import NotifierDep
 from app.modules.reviews import service
 from app.modules.reviews.schemas import ReviewDecision, ReviewerCandidate, ReviewSubmit
@@ -32,7 +32,7 @@ async def list_reviewers(
 
 
 @router.post("/specs/{spec_id}/versions/{number}/submit", response_model=SpecVersionRead)
-@limiter.limit(SHARE_INVITE_LIMIT)
+@invitations_limit
 async def submit_for_review(
     request: Request,
     spec_id: uuid.UUID,

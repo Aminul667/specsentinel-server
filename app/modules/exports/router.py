@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query, Request, Response
 
 from app.api.deps import CurrentUserModelDep, DbSession
-from app.core.rate_limit import EXPORT_LIMIT, limiter
+from app.core.rate_limit import exports_limit
 from app.modules.exports import service
 from app.modules.exports.schemas import MEDIA_TYPES, ExportFormat
 from app.shared.schemas import ERROR_RESPONSES
@@ -22,7 +22,7 @@ router = APIRouter(tags=["exports"], responses=ERROR_RESPONSES)
         }
     },
 )
-@limiter.limit(EXPORT_LIMIT)
+@exports_limit
 async def export_version(
     request: Request,
     spec_id: uuid.UUID,

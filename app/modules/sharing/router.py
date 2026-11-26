@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Request, Response
 
 from app.api.deps import CurrentUserModelDep, DbSession
-from app.core.rate_limit import SHARE_INVITE_LIMIT, limiter
+from app.core.rate_limit import invitations_limit
 from app.modules.notifications.service import NotifierDep
 from app.modules.sharing import service
 from app.modules.sharing.schemas import (
@@ -30,7 +30,7 @@ async def list_members(
 
 
 @router.post("/{place}/{place_id}/invitations", status_code=201, response_model=InvitationRead)
-@limiter.limit(SHARE_INVITE_LIMIT)
+@invitations_limit
 async def invite(
     request: Request,
     place: SharePath,
