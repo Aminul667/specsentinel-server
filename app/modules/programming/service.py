@@ -3,7 +3,8 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import partial
 
-from sqlalchemy import ColumnElement, delete, func, select
+from sqlalchemy import ColumnElement, delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.app_error import AppError
@@ -92,6 +93,15 @@ async def _carry_over(db: AsyncSession, approved: _Approved, user_id: uuid.UUID)
     (keeping their colour, note and group); rows that were removed are left behind."""
     if await db.get(WorkspaceStart, (approved.version.id, user_id)):
         return
+    # Claim the first open: a request at the same moment waits for this one, then finds it taken
+    claimed = await db.execute(
+        pg_insert(WorkspaceStart)
+        .values(version_id=approved.version.id, user_id=user_id)
+        .on_conflict_do_nothing()
+        .returning(WorkspaceStart.version_id)
+    )
+    if claimed.first() is None:
+        return
     used = (
         select(RowMark.version_id)
         .where(RowMark.user_id == user_id)
@@ -150,7 +160,14 @@ async def _carry_over(db: AsyncSession, approved: _Approved, user_id: uuid.UUID)
                     group_id=groups.get(mark.group_id) if mark.group_id else None,
                 )
             )
-    db.add(WorkspaceStart(version_id=approved.version.id, user_id=user_id, copied_from=copied_from))
+    if copied_from is not None:
+        await db.execute(
+            update(WorkspaceStart)
+            .where(
+                WorkspaceStart.version_id == approved.version.id, WorkspaceStart.user_id == user_id
+            )
+            .values(copied_from=copied_from)
+        )
     await db.commit()
 
 

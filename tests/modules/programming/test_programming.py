@@ -1,5 +1,6 @@
 """Assignments and everyone's own workspace on approved versions. Needs Postgres."""
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -210,3 +211,14 @@ async def test_groups_in_your_own_workspace(
             f"{url}/workspace/marks", json={"rowIds": rows, "groupId": time["id"]}
         )
         assert wrong.status_code == 404
+
+
+async def test_opening_a_workspace_twice_at_once(
+    client: httpx.AsyncClient, db: AsyncSession, make_user: UserFactory
+) -> None:
+    """The first open is recorded once, even when two requests arrive together."""
+    _spec, _ids, url, _rows = await approved_spec(client, db, make_user)
+    first, second = await asyncio.gather(
+        client.get(f"{url}/workspace"), client.get(f"{url}/workspace")
+    )
+    assert (first.status_code, second.status_code) == (200, 200), (first.text, second.text)
