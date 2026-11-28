@@ -9,7 +9,7 @@ from app.modules.comments.models import SpecComment, SpecCommentMention, SpecCom
 from app.modules.exports.models import SpecExport
 from app.modules.notifications.models import Notification, NotificationSettings
 from app.modules.programming.models import RowGroup, RowMark, SpecAssignment, WorkspaceStart
-from app.modules.projects.models import Project, ProjectMember
+from app.modules.projects.models import Project, ProjectMember, ProjectStatusChange
 from app.modules.reviews.models import SpecReview, SpecReviewInvitee, SpecReviewReviewer
 from app.modules.sharing.models import Invitation
 from app.modules.specs.models import Spec, SpecMember, SpecVersion
@@ -26,6 +26,7 @@ __all__ = [
     "NotificationSettings",
     "Project",
     "ProjectMember",
+    "ProjectStatusChange",
     "RefreshToken",
     "RowGroup",
     "RowMark",

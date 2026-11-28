@@ -82,9 +82,11 @@ def _summary_fields(
         "current_version": spec.current_version,
         "current_status": spec.current_status,
         "study": StudyRef(id=study.id, number=study.number, title=study.title),
-        "project": ProjectRef(id=project.id, code=project.code, title=project.title),
+        "project": ProjectRef(
+            id=project.id, code=project.code, title=project.title, status=project.status
+        ),
         "my_role": role,
-        "permissions": member_permissions(role),
+        "permissions": member_permissions(role, locked=project.locked),
         "created_at": spec.created_at,
         "updated_at": spec.updated_at,
     }
@@ -283,7 +285,7 @@ async def _version_read(
         else None
     )
     content = read_content(version.content)
-    permissions = member_permissions(role)
+    permissions = member_permissions(role, locked=project.locked)
     if version.status not in EDITABLE_STATUSES:
         permissions = [p for p in permissions if p != Permission.EDIT]
     if version.status == SpecVersionStatus.APPROVED:

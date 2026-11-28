@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from app.shared.enums import MemberRole
+from app.shared.enums import MemberRole, ProjectStatus
 from app.shared.schemas import (
     ApiModel,
     Identifier,
@@ -35,6 +35,7 @@ class ProjectRef(ApiModel):
     id: uuid.UUID
     code: str
     title: str | None
+    status: ProjectStatus
 
 
 class ProjectRead(ApiModel):
@@ -44,6 +45,7 @@ class ProjectRead(ApiModel):
     compound: str | None
     indication: str | None
     description: str | None
+    status: ProjectStatus  # completed: read-only until re-opened
     study_count: int
     # None: you can see the project only through access to something inside it
     my_role: MemberRole | None
@@ -52,3 +54,9 @@ class ProjectRead(ApiModel):
     permissions: list[str]
     created_at: datetime
     updated_at: datetime
+
+
+class ProjectStatusUpdate(ApiModel):
+    """Complete the project (read-only), or re-open a completed one."""
+
+    status: ProjectStatus

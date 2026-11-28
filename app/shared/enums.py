@@ -57,6 +57,14 @@ class DatasetType(StrEnum):
     OTH = "OTH"  # other
 
 
+class ProjectStatus(StrEnum):
+    """Where a project stands; a completed one is read-only until it's re-opened."""
+
+    ONGOING = "ongoing"
+    COMPLETED = "completed"
+    REOPENED = "reopened"
+
+
 class SpecVersionStatus(StrEnum):
     DRAFT = "draft"
     IN_REVIEW = "in_review"

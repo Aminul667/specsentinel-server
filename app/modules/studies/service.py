@@ -29,11 +29,13 @@ def to_read(
         title=study.title,
         phase=study.phase,
         description=study.description,
-        project=ProjectRef(id=project.id, code=project.code, title=project.title),
+        project=ProjectRef(
+            id=project.id, code=project.code, title=project.title, status=project.status
+        ),
         spec_count=spec_count,
         my_role=role,
         inner_access=InnerAccessRead(role=inner.role, places=inner.places) if inner else None,
-        permissions=member_permissions(role),
+        permissions=member_permissions(role, locked=project.locked),
         created_at=study.created_at,
         updated_at=study.updated_at,
     )

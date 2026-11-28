@@ -63,5 +63,11 @@ def highest_role(*roles: MemberRole | None) -> MemberRole | None:
     return max(present, key=ROLE_RANK.__getitem__) if present else None
 
 
-def member_permissions(role: MemberRole | None) -> list[str]:
-    return sorted(MEMBER_ROLE_PERMISSIONS[role]) if role else []
+# What still works in a completed project, whatever the role
+READ_ONLY = frozenset({Permission.VIEW, Permission.EXPORT, Permission.SHARE})
+
+
+def member_permissions(role: MemberRole | None, *, locked: bool = False) -> list[str]:
+    """What a role may do; `locked` (its project is completed) keeps only reading and sharing."""
+    allowed = MEMBER_ROLE_PERMISSIONS[role] if role else frozenset[Permission]()
+    return sorted(allowed & READ_ONLY if locked else allowed)

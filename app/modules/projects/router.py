@@ -1,12 +1,18 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.deps import CurrentUserModelDep, DbSession
 from app.modules import access
 from app.modules.projects import service
-from app.modules.projects.schemas import ProjectCreate, ProjectRead, ProjectUpdate
+from app.modules.projects.schemas import (
+    ProjectCreate,
+    ProjectRead,
+    ProjectStatusUpdate,
+    ProjectUpdate,
+)
+from app.shared.enums import ProjectStatus
 from app.shared.pagination import Page, QueryParams, query_params
 from app.shared.schemas import ERROR_RESPONSES
 
@@ -18,9 +24,11 @@ async def list_projects(
     user: CurrentUserModelDep,
     db: DbSession,
     params: Annotated[QueryParams, Depends(query_params)],
+    status: Annotated[ProjectStatus | None, Query()] = None,
 ) -> Page[ProjectRead]:
-    """Projects you can see. Search by code, title or compound; newest activity first."""
-    return await service.list_projects(db, user.id, params)
+    """Projects you can see. Search by code, title or compound, filter by status; newest
+    activity first."""
+    return await service.list_projects(db, user.id, params, status)
 
 
 @router.post("", status_code=201, response_model=ProjectRead)
@@ -55,3 +63,14 @@ async def delete_project(
     """Delete a project with its studies and specifications (owners only)."""
     await service.delete_project(db, user.id, project_id)
     return Response(status_code=204)
+
+
+@router.put("/{project_id}/status", response_model=ProjectRead)
+async def set_project_status(
+    project_id: uuid.UUID, data: ProjectStatusUpdate, user: CurrentUserModelDep, db: DbSession
+) -> ProjectRead:
+    """Complete a project (it becomes read-only) or re-open a completed one (owners only).
+
+    Ongoing becomes completed, completed becomes re-opened, re-opened becomes completed.
+    """
+    return await service.set_status(db, user, project_id, data)
