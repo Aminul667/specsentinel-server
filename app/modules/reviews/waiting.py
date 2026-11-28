@@ -71,7 +71,8 @@ async def waiting_for(db: AsyncSession, user_id: uuid.UUID) -> list[WaitingRevie
     for review, version, spec, study, project in rows:
         role = spec_roles[spec.id]
         # Their access may have changed since they were picked
-        if role is None or Permission.REVIEW not in member_permissions(role, locked=project.locked):
+        locked = access.lock_of(project, study) is not None
+        if role is None or Permission.REVIEW not in member_permissions(role, locked=locked):
             continue
         identifier = spec_identifier(study.number, spec.dataset_type)
         waiting.append(

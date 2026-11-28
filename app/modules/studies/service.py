@@ -10,10 +10,11 @@ from app.modules.auth.permissions import Permission, member_permissions
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import ProjectRef
 from app.modules.specs.models import Spec
-from app.modules.studies.models import Study, StudyMember
-from app.modules.studies.schemas import StudyCreate, StudyRead, StudyUpdate
+from app.modules.studies.models import Study, StudyMember, StudyStatusChange
+from app.modules.studies.schemas import StudyCreate, StudyRead, StudyStatusUpdate, StudyUpdate
 from app.shared.enums import MemberRole
 from app.shared.schemas import InnerAccessRead
+from app.shared.status import check_status_change
 
 
 def to_read(
@@ -29,13 +30,14 @@ def to_read(
         title=study.title,
         phase=study.phase,
         description=study.description,
+        status=study.status,
         project=ProjectRef(
             id=project.id, code=project.code, title=project.title, status=project.status
         ),
         spec_count=spec_count,
         my_role=role,
         inner_access=InnerAccessRead(role=inner.role, places=inner.places) if inner else None,
-        permissions=member_permissions(role, locked=project.locked),
+        permissions=member_permissions(role, locked=access.lock_of(project, study) is not None),
         created_at=study.created_at,
         updated_at=study.updated_at,
     )
@@ -152,3 +154,27 @@ async def add_member(
     The caller commits.
     """
     db.add(StudyMember(study_id=study_id, user_id=user_id, role=role, added_by_id=added_by_id))
+
+
+async def set_status(
+    db: AsyncSession, user_id: uuid.UUID, study_id: uuid.UUID, data: StudyStatusUpdate
+) -> StudyRead:
+    """Its owner completes the study (read-only) or re-opens it; each change is recorded.
+    Not while its project is completed."""
+    study, project, study_access = await access.get_study(db, user_id, study_id)
+    if not study_access.is_owner:
+        raise AppError(403, "Only the study's owner can change its status.")
+    if project.locked:
+        raise AppError(409, "This project is completed: re-open it to make changes.")
+    check_status_change(study.status, data.status, "study")
+    db.add(
+        StudyStatusChange(
+            study_id=study.id,
+            from_status=study.status,
+            to_status=data.status,
+            changed_by_id=user_id,
+        )
+    )
+    study.status = data.status
+    await db.commit()
+    return await read_study(db, user_id, study.id)

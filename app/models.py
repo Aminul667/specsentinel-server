@@ -13,7 +13,7 @@ from app.modules.projects.models import Project, ProjectMember, ProjectStatusCha
 from app.modules.reviews.models import SpecReview, SpecReviewInvitee, SpecReviewReviewer
 from app.modules.sharing.models import Invitation
 from app.modules.specs.models import Spec, SpecMember, SpecVersion
-from app.modules.studies.models import Study, StudyMember
+from app.modules.studies.models import Study, StudyMember, StudyStatusChange
 from app.modules.users.models import User
 from app.modules.workspaces.models import Workspace, WorkspaceMember
 
@@ -43,6 +43,7 @@ __all__ = [
     "SpecVersion",
     "Study",
     "StudyMember",
+    "StudyStatusChange",
     "User",
     "Workspace",
     "WorkspaceMember",

@@ -58,7 +58,7 @@ class DatasetType(StrEnum):
 
 
 class ProjectStatus(StrEnum):
-    """Where a project stands; a completed one is read-only until it's re-opened."""
+    """Where a project or a study stands; a completed one is read-only until it's re-opened."""
 
     ONGOING = "ongoing"
     COMPLETED = "completed"

@@ -33,15 +33,27 @@ from app.shared.enums import MemberRole, WorkspaceRole
 _WORKSPACE_ADMIN_ROLES = (WorkspaceRole.OWNER, WorkspaceRole.ADMIN)
 
 
+def lock_of(project: Project, study: Study | None = None) -> str | None:
+    """What makes it read-only: its completed project, else its completed study (or None)."""
+    if project.locked:
+        return "project"
+    return "study" if study is not None and study.locked else None
+
+
 @dataclass(frozen=True)
 class Access:
     """The user's effective role on one project/study/specification (None = can only see it).
 
-    `locked`: its project is completed, so only reading (and sharing) is allowed.
+    `locked_by`: "project" or "study" when that is completed, so only reading (and sharing)
+    is allowed.
     """
 
     role: MemberRole | None
-    locked: bool = False
+    locked_by: str | None = None
+
+    @property
+    def locked(self) -> bool:
+        return self.locked_by is not None
 
     @property
     def permissions(self) -> list[str]:
@@ -62,7 +74,7 @@ class Access:
         if self.can(permission):
             return
         if self.locked and permission in member_permissions(self.role):
-            raise AppError(409, "This project is completed: re-open it to make changes.")
+            raise AppError(409, f"This {self.locked_by} is completed: re-open it to make changes.")
         raise AppError(403, f"You don't have permission to {action}.")
 
 
@@ -235,7 +247,7 @@ async def get_project(
         )
         if visible is None:
             raise AppError(404, "Project not found.")
-    return project, Access(role, locked=project.locked)
+    return project, Access(role, locked_by=lock_of(project))
 
 
 async def get_study(
@@ -259,7 +271,7 @@ async def get_study(
         )
         if visible is None:
             raise AppError(404, "Study not found.")
-    return study, project, Access(role, locked=project.locked)
+    return study, project, Access(role, locked_by=lock_of(project, study))
 
 
 async def get_spec(
@@ -286,7 +298,7 @@ async def get_spec(
     role = (await spec_roles(db, user_id, [spec], {study.id: study_role}))[spec.id]
     if role is None:
         raise AppError(404, "Specification not found.")
-    return spec, study, project, Access(role, locked=project.locked)
+    return spec, study, project, Access(role, locked_by=lock_of(project, study))
 
 
 async def spec_people(db: AsyncSession, spec: Spec, study: Study) -> dict[uuid.UUID, MemberRole]:

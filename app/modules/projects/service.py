@@ -22,6 +22,7 @@ from app.shared.enums import MemberRole, ProjectStatus
 from app.shared.pagination import Page, QueryParams
 from app.shared.query_builder import paginate
 from app.shared.schemas import InnerAccessRead
+from app.shared.status import check_status_change
 
 
 def to_read(
@@ -166,14 +167,6 @@ async def delete_project(db: AsyncSession, user_id: uuid.UUID, project_id: uuid.
     await db.commit()
 
 
-# Completed and re-opened, back and forth; a re-opened project is never plain Ongoing again
-_NEXT_STATUS: dict[ProjectStatus, ProjectStatus] = {
-    ProjectStatus.ONGOING: ProjectStatus.COMPLETED,
-    ProjectStatus.COMPLETED: ProjectStatus.REOPENED,
-    ProjectStatus.REOPENED: ProjectStatus.COMPLETED,
-}
-
-
 async def set_status(
     db: AsyncSession, user: User, project_id: uuid.UUID, data: ProjectStatusUpdate
 ) -> ProjectRead:
@@ -181,8 +174,7 @@ async def set_status(
     project, project_access = await access.get_project(db, user.id, project_id)
     if not project_access.is_owner:
         raise AppError(403, "Only the project's owner can change its status.")
-    if _NEXT_STATUS[project.status] != data.status:
-        raise AppError(409, f"A {project.status.value} project can't become {data.status.value}.")
+    check_status_change(project.status, data.status, "project")
     db.add(
         ProjectStatusChange(
             project_id=project.id,
