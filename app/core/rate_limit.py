@@ -30,6 +30,7 @@ AUTH_EMAIL_LIMIT = "5/hour"  # resend verification, forgot password
 AUTH_REFRESH_LIMIT = "60/minute"
 SHARE_INVITE_LIMIT = "30/hour"  # invitation emails sent by one client
 EXPORT_LIMIT = "60/hour"  # specification files built by one client
+IMAGE_UPLOAD_LIMIT = "20/hour"  # profile images uploaded by one client
 
 # For routes with ids in their path (/specs/{id}/...): `limiter.limit` counts per URL, so each
 # specification would get its own allowance. These count per client across all of them, and

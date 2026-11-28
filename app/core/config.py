@@ -68,12 +68,26 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: SecretStr
     GOOGLE_REDIRECT_URI: str
 
+    # --- File storage: Cloudflare R2 (S3-compatible) for profile images ---
+    # Unset: uploads answer 503. R2_ENDPOINT_URL overrides the R2 endpoint (MinIO locally).
+    R2_ACCOUNT_ID: str | None = None
+    R2_ACCESS_KEY_ID: str | None = None
+    R2_SECRET_ACCESS_KEY: SecretStr | None = None
+    R2_BUCKET: str | None = None
+    R2_PUBLIC_URL: str | None = None  # where the bucket's files are public, no trailing /
+    R2_ENDPOINT_URL: str | None = None
+
     @field_validator(
         "COOKIE_DOMAIN",
         "SMTP_USER",
         "RATE_LIMIT_STORAGE_URI",
         "SUPPORT_EMAIL",
         "COMPANY_ADDRESS",
+        "R2_ACCOUNT_ID",
+        "R2_ACCESS_KEY_ID",
+        "R2_BUCKET",
+        "R2_PUBLIC_URL",
+        "R2_ENDPOINT_URL",
         mode="before",
     )
     @classmethod
@@ -82,17 +96,17 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("SMTP_PASSWORD", mode="before")
+    @field_validator("SMTP_PASSWORD", "R2_SECRET_ACCESS_KEY", mode="before")
     @classmethod
     def _empty_secret_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value:
             return None
         return value
 
-    @field_validator("API_URL", "FRONTEND_URL")
+    @field_validator("API_URL", "FRONTEND_URL", "R2_PUBLIC_URL")
     @classmethod
-    def _strip_trailing_slash(cls, value: str) -> str:
-        return value.rstrip("/")
+    def _strip_trailing_slash(cls, value: str | None) -> str | None:
+        return value.rstrip("/") if value else value
 
     @model_validator(mode="after")
     def _check_production_secrets(self) -> "Settings":
@@ -113,6 +127,15 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.APP_ENV == "production"
+
+    @property
+    def r2_endpoint(self) -> str | None:
+        """Where to send uploads: the override, else the account's R2 endpoint."""
+        if self.R2_ENDPOINT_URL:
+            return self.R2_ENDPOINT_URL
+        return (
+            f"https://{self.R2_ACCOUNT_ID}.r2.cloudflarestorage.com" if self.R2_ACCOUNT_ID else None
+        )
 
     @property
     def rate_limit_storage_uri(self) -> str:
