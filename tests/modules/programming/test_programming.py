@@ -180,10 +180,12 @@ async def test_groups_in_your_own_workspace(
     # Names are unique in a workspace; rename and recolour
     taken = await client.post(groups, json={"name": "Dosing", "color": "pink"})
     assert taken.status_code == 409
-    renamed = await client.patch(f"{groups}/{time['id']}", json={"name": "Times", "color": "navy"})
+    renamed = await client.patch(
+        f"{groups}/{time['id']}", json={"name": "Times", "color": "maroon"}
+    )
     assert (renamed.json()["groups"][1]["name"], renamed.json()["groups"][1]["color"]) == (
         "Times",
-        "navy",  # a bold preset
+        "maroon",
     )
     clash = await client.patch(f"{groups}/{time['id']}", json={"name": "Dosing"})
     assert clash.status_code == 409

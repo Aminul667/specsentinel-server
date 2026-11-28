@@ -21,17 +21,16 @@ PRESET_COLORS = (
     "cyan",
     "teal",
     "plum",
-    # Bold
-    "lagoon",
-    "ocean",
+    "red",
+    "orange",
+    "yellow",
+    "seagreen",
+    "cerulean",
+    "olive",
+    "steel",
+    "azure",
+    "maroon",
     "denim",
-    "cobalt",
-    "navy",
-    "royal",
-    "amethyst",
-    "grape",
-    "orchid",
-    "magenta",
 )
 RowColor = Annotated[
     str, StringConstraints(pattern=r"^(#[0-9a-fA-F]{6}|" + "|".join(PRESET_COLORS) + r")$")
