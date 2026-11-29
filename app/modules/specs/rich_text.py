@@ -9,7 +9,6 @@ import json
 from typing import Any
 
 BLOCKS = {"paragraph", "bulletList", "orderedList", "listItem"}
-INLINE = {"text", "hardBreak"}
 MARKS = {"bold", "italic", "underline", "code", "subscript", "superscript"}
 MAX_DEPTH = 12
 

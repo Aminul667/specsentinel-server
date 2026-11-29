@@ -10,7 +10,7 @@ from app.modules.auth.permissions import Permission, member_permissions
 from app.modules.projects.models import Project
 from app.modules.projects.schemas import ProjectRef
 from app.modules.specs.models import Spec
-from app.modules.studies.models import Study, StudyMember, StudyStatusChange
+from app.modules.studies.models import Study, StudyStatusChange
 from app.modules.studies.schemas import StudyCreate, StudyRead, StudyStatusUpdate, StudyUpdate
 from app.shared.enums import MemberRole
 from app.shared.schemas import InnerAccessRead
@@ -140,20 +140,6 @@ async def delete_study(db: AsyncSession, user_id: uuid.UUID, study_id: uuid.UUID
     study_access.require(Permission.DELETE, "delete this study")
     study.deleted_at = datetime.now(UTC)
     await db.commit()
-
-
-async def add_member(
-    db: AsyncSession,
-    study_id: uuid.UUID,
-    user_id: uuid.UUID,
-    role: MemberRole,
-    added_by_id: uuid.UUID,
-) -> None:
-    """Give someone access to one study (for invitations later, and tests).
-
-    The caller commits.
-    """
-    db.add(StudyMember(study_id=study_id, user_id=user_id, role=role, added_by_id=added_by_id))
 
 
 async def set_status(

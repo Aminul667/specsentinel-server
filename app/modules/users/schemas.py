@@ -6,13 +6,9 @@ import phonenumbers
 from pydantic import AfterValidator, BeforeValidator, StringConstraints
 
 from app.shared.enums import PlatformRole, UserStatus
-from app.shared.schemas import ApiModel
+from app.shared.schemas import ApiModel, blank_to_none
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-
-
-def _blank_to_none(value: object) -> object:
-    return None if isinstance(value, str) and not value.strip() else value
 
 
 def _international_phone(value: str) -> str:
@@ -29,7 +25,7 @@ def _international_phone(value: str) -> str:
 # Blank clears it
 Phone = Annotated[
     Annotated[str, StringConstraints(max_length=32), AfterValidator(_international_phone)] | None,
-    BeforeValidator(_blank_to_none),
+    BeforeValidator(blank_to_none),
 ]
 
 

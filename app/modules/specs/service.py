@@ -24,7 +24,7 @@ from app.modules.specs.content import (
     SpecRow,
     read_content,
 )
-from app.modules.specs.models import Spec, SpecMember, SpecVersion, version_label
+from app.modules.specs.models import Spec, SpecVersion, version_label
 from app.modules.specs.rich_text import normalize_rich_text, plain_to_rich, rich_to_plain
 from app.modules.specs.schemas import (
     ColumnsUpdate,
@@ -269,20 +269,6 @@ async def delete_spec(db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID) 
     spec_access.require(Permission.DELETE, "delete this specification")
     spec.deleted_at = datetime.now(UTC)
     await db.commit()
-
-
-async def add_member(
-    db: AsyncSession,
-    spec_id: uuid.UUID,
-    user_id: uuid.UUID,
-    role: MemberRole,
-    added_by_id: uuid.UUID,
-) -> None:
-    """Give someone access to one specification (for invitations later, and tests).
-
-    The caller commits.
-    """
-    db.add(SpecMember(spec_id=spec_id, user_id=user_id, role=role, added_by_id=added_by_id))
 
 
 # --- Versions ------------------------------------------------------------------------

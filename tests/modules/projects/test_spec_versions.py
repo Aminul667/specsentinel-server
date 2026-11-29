@@ -8,10 +8,10 @@ import httpx
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.specs import service as specs_service
 from app.modules.specs.models import Spec, SpecVersion
 from app.shared.enums import MemberRole, SpecVersionStatus
 from tests.conftest import UserFactory, login
+from tests.members import add_spec_member
 from tests.modules.projects.test_projects import create_tree, signed_in
 
 OUTPUT: dict[str, Any] = {
@@ -148,7 +148,7 @@ async def test_viewers_cannot_create_or_edit_versions(
     ppk, er = tree["ppk"], tree["er"]
     await client.post(f"/v1/specs/{ppk['id']}/versions", json=OUTPUT)
     for spec in (ppk, er):
-        await specs_service.add_member(db, uuid.UUID(spec["id"]), ben.id, MemberRole.VIEWER, ann.id)
+        await add_spec_member(db, uuid.UUID(spec["id"]), ben.id, MemberRole.VIEWER, ann.id)
     await db.commit()
 
     async with signed_in("ben@example.com") as other:
@@ -689,9 +689,7 @@ async def test_only_owners_delete_drafts(
     spec = (await create_tree(client))["ppk"]
     url = f"/v1/specs/{spec['id']}/versions"
     await client.post(url, json=OUTPUT)
-    await specs_service.add_member(
-        db, uuid.UUID(spec["id"]), editor.id, MemberRole.EDITOR, editor.id
-    )
+    await add_spec_member(db, uuid.UUID(spec["id"]), editor.id, MemberRole.EDITOR, editor.id)
     await db.commit()
 
     async with signed_in("ed@example.com") as ed:

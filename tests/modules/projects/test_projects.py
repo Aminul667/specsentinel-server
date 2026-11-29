@@ -10,10 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.main import app
 from app.modules.projects.models import ProjectMember
-from app.modules.specs import service as specs_service
-from app.modules.studies import service as studies_service
 from app.shared.enums import MemberRole
 from tests.conftest import UserFactory, login
+from tests.members import add_spec_member, add_study_member
 
 
 @asynccontextmanager
@@ -214,9 +213,7 @@ async def test_study_member_sees_that_study_only(
     ben = await make_user("ben@example.com")
     await login(client, "ann@example.com")
     tree = await create_tree(client)
-    await studies_service.add_member(
-        db, uuid.UUID(tree["study_a"]["id"]), ben.id, MemberRole.EDITOR, ann.id
-    )
+    await add_study_member(db, uuid.UUID(tree["study_a"]["id"]), ben.id, MemberRole.EDITOR, ann.id)
     await db.commit()
 
     async with signed_in("ben@example.com") as other:
@@ -250,9 +247,7 @@ async def test_spec_member_sees_that_spec_only(
     ben = await make_user("ben@example.com")
     await login(client, "ann@example.com")
     tree = await create_tree(client)
-    await specs_service.add_member(
-        db, uuid.UUID(tree["ppk"]["id"]), ben.id, MemberRole.REVIEWER, ann.id
-    )
+    await add_spec_member(db, uuid.UUID(tree["ppk"]["id"]), ben.id, MemberRole.REVIEWER, ann.id)
     await db.commit()
 
     async with signed_in("ben@example.com") as other:
