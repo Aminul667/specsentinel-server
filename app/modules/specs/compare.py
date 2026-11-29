@@ -42,7 +42,7 @@ class ColumnChange(ApiModel):
     """Every column of either version: the newer one's, then those it removed."""
 
     column: SpecColumn  # as in the newer version (the older one for a removed column)
-    kind: ChangeKind  # "changed": renamed, or another type
+    kind: ChangeKind  # "changed": renamed, another type, or its list linked elsewhere
     before_name: str | None  # when renamed
 
 
@@ -137,7 +137,11 @@ def _column_changes(base: SpecContent, new: SpecContent) -> list[ColumnChange]:
             changes.append(ColumnChange(column=column, kind=ChangeKind.ADDED, before_name=None))
             continue
         renamed = old.name != column.name
-        changed = renamed or old.type != column.type
+        changed = renamed or (old.type, old.values_from, old.values_column) != (
+            column.type,
+            column.values_from,
+            column.values_column,
+        )
         changes.append(
             ColumnChange(
                 column=column,

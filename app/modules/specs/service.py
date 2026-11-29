@@ -554,6 +554,8 @@ async def update_columns(
                 name=column.name,
                 type=column.type,
                 options=column.options,
+                values_from=column.values_from,
+                values_column=column.values_column,
                 locked=column.locked,
                 width=column.width,
             )
@@ -578,7 +580,7 @@ async def update_columns(
 
 
 def _convert(value: str, before: ColumnType, after: ColumnType) -> str:
-    """A cell's value when its column changes type (text and status are both plain text)."""
+    """A cell's value when its column changes type (text and list cells are both plain text)."""
     if after == ColumnType.RICH_TEXT:
         return plain_to_rich(value)
     if before == ColumnType.RICH_TEXT:
