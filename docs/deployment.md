@@ -34,6 +34,13 @@ Everything in `.env.example`, with these production values:
 
 Google Cloud Console: add `<API_URL>/v1/auth/google/callback` to the OAuth client's redirect URIs.
 
+### Frontend environment variables (its Vercel project)
+
+| Variable | Value |
+| --- | --- |
+| `NEXT_PUBLIC_API_URL` | the frontend's **own** address, e.g. `https://specsentinel.vercel.app` (no `/v1`) |
+| `API_PROXY_TARGET` | the API project's address, e.g. `https://specsentinel-api.vercel.app`: the frontend forwards `/v1/*` and `/health` there (`apiRewrites` in the client's `src/lib/api/rewrites.ts`) |
+
 ### Migrations
 
 Run from your machine against Neon's **direct** host (pooling off), after every deploy that
