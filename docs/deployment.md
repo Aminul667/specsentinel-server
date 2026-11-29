@@ -30,9 +30,15 @@ Everything in `.env.example`, with these production values:
 | `DATABASE_POOLER` | `true` |
 | `TRUST_PROXY_HEADERS` | `true` |
 | `REDIS_URL` | Upstash |
-| `R2_*`, `SMTP_*`, `GOOGLE_*` | as in your `.env` |
+| `REQUIRE_EMAIL_VERIFICATION` | `true` (or leave unset: true is the default) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_START_TLS` / `SMTP_USE_TLS` | a **real** mail provider's SMTP (locally it's Mailpit), e.g. Brevo (`smtp-relay.brevo.com`, port 587, `SMTP_START_TLS=true`) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | as in your `.env` |
+| `GOOGLE_REDIRECT_URI` | `<API_URL>/v1/auth/google/callback`, i.e. through the frontend's address |
+| `R2_*` | as in your `.env` |
+| `SUPPORT_EMAIL`, `COMPANY_ADDRESS` | optional (shown in email footers) |
+| Not needed on Vercel | `POSTGRES_PASSWORD` (local Docker only), `FORWARDED_ALLOW_IPS` (uvicorn only), `SEED_ADMIN_*` (`poe seed` from your machine) |
 
-Google Cloud Console: add `<API_URL>/v1/auth/google/callback` to the OAuth client's redirect URIs.
+Google Cloud Console: add the same `GOOGLE_REDIRECT_URI` to the OAuth client's authorized redirect URIs.
 
 ### Frontend environment variables (its Vercel project)
 
