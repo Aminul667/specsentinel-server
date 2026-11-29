@@ -21,6 +21,16 @@ Tracked technical debt and follow-up work.
 
 ## Features (not started)
 
+- [ ] **A workspace row in several groups** (discussed 2026-11-29, if needed). Today a row's
+  marks have one `group_id` (`RowMark`), so a row is in one group at most. Plan: a link table
+  (row, group, user) instead of `group_id`, migrated from it; deleting a group only drops its
+  links. The marks update gets "add to group" / "remove from group" for the selected rows
+  instead of setting the group. Right-click > Group: each group ticked (all selected rows in
+  it), dashed (some) or empty, clicking adds or removes; "New group…" adds without moving;
+  "Remove from all groups". The marker by the row number: one layers icon per group in its
+  colour (up to 3, then "+n"), names on hover. A row shows in every one of its groups'
+  sections, same marks. Open questions: that marker or one icon with a count; whether the
+  Group list stays open to tick several; a limit per row.
 - [ ] **Dataset type was removed (2026-11-29)**, for the user to decide whether it comes back.
   Specifications had a dataset type (PopPK `PPK`, PK/PD `PKPD`, exposure-response `ER`, other
   `OTH`), one per type in a study, and their name was built from it (`SPEC-1001-PPK`). They're
