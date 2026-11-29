@@ -12,7 +12,7 @@ Two parts:
 Workspace (personal now; organizations later)
 └── Project            e.g. BX-100 (a compound / development program)
     └── Study          e.g. 1001, 1002, 1003
-        └── Specification   one per dataset type, e.g. PopPK, exposure-response
+        └── Specification   named freely, e.g. spec-1001, with numbered versions
             └── Version     v1, v2, v3...
 ```
 
@@ -21,22 +21,22 @@ Workspace (personal now; organizations later)
 | **Workspace** | Owns projects. Every user has a personal workspace; organization workspaces come later. |
 | **Project** | A development program, identified by a short **code** (e.g. `BX-100`), with optional title, compound, indication and description. |
 | **Study** | A clinical study inside a project, identified by its **study number** (e.g. `1001`), with optional title, phase and description. Study details are entered once and reused by its specifications. |
-| **Specification** | One analysis dataset specification for **one study** (never pooled). A study can have several, one per **dataset type**: `PPK` (PopPK), `PKPD` (PK/PD), `ER` (exposure-response), `OTH` (other). |
+| **Specification** | One analysis dataset specification for **one study** (never pooled). A study can have several, each with its own **name**. (Specifications used to have a dataset type, one per type in a study; it was removed in favour of free names, see TODO.md.) |
 | **Version** | A numbered state of a specification (v1, v2...). A new specification has **no version** until step 1 of its wizard is saved (B0), which creates the **v1 draft**. |
 
 Copying: later, a specification can be **copied from any study of any project**; the copy becomes a new **draft** in the target study (Part B, since it copies content).
 
 ## A2. Naming
 
-Every specification gets an automatic identifier, plus an optional custom name:
+Every specification has a name, and each version a name made from it:
 
 | Part | Example | Rule |
 | --- | --- | --- |
-| Identifier | `SPEC-1001-PPK` | `SPEC` prefix (marks the document as a specification) + study number + dataset type. Generated; never typed. |
-| With version | `SPEC-1001-PPK-v2` | Identifier + `-v` + version number. Used in titles, exports and file names. |
+| Name | `spec-1001` | Typed when it's created (suggested `spec-<study number>`): letters, digits, dots, dashes, underscores. Older ones kept their generated name (`SPEC-1001-PPK`). |
+| With version | `spec-1001-v2` | Name + `-v` + version number. The first version's number is chosen at creation (usually 1); later ones count up. Used in titles, exports and file names. |
 | Custom name | *"PopPK Phase 1 dose escalation"* | Optional, free text (up to 200 characters), shown next to the identifier. Editable. |
 
-A study can't have two specifications of the same dataset type, so the identifier is unique within the project.
+Version names are unique within the study: two specifications may share a name as long as no version name repeats (checked when a specification is created, a version is added and on rename).
 
 ## A3. Access
 
@@ -94,8 +94,8 @@ erDiagram
   specs {
     uuid id PK
     uuid study_id FK
-    string dataset_type "PPK, PKPD, ER or OTH; unique per study"
-    string custom_name
+    string name "spec-1001; versions are name-vN, unique per study"
+    int start_version "the first version's number"
     string profile "nonmem"
     int current_version
     string current_status
@@ -132,10 +132,10 @@ erDiagram
 | `GET /v1/studies/{id}` | Can see it | Study details, its project, your role |
 | `PATCH` / `DELETE /v1/studies/{id}` | edit / delete | Change or delete a study |
 | `GET /v1/studies/{id}/specs` | Can see it | Specifications you can see in the study |
-| `POST /v1/studies/{id}/specs` | edit (study) | Create a specification (dataset type, custom name); no version yet |
+| `POST /v1/studies/{id}/specs` | edit (study) | Create a specification (name, first version number); no version yet |
 | `GET /v1/specs/recent` | Signed in | Recently updated specifications you can see (dashboard) |
 | `GET /v1/specs/{id}` | Can see it | Specification, its versions, study and project, your role |
-| `PATCH` / `DELETE /v1/specs/{id}` | edit / delete | Rename (custom name) or delete |
+| `PATCH` / `DELETE /v1/specs/{id}` | edit / delete | Rename (its versions' names follow) or delete |
 | `POST /v1/specs/{id}/versions` | edit | Step 1: create **v1** as a draft from its output dataset (B0); 409 once the specification has versions |
 | `POST /v1/specs/{id}/versions/next` | edit | Start the next version as a draft **copy of the latest one**, once that is approved (B1) |
 | `DELETE /v1/specs/{id}/versions/{n}` | delete (owners) | Delete the **latest** version while it's a draft or has changes requested; the one before becomes current again (none: back to no version) |
@@ -157,7 +157,7 @@ erDiagram
 | `/projects` | Projects list, search, "New project" |
 | `/projects/[id]` | Project details and its studies, "Add study" |
 | `/studies/[id]` | Study details and its specifications, "New specification" |
-| `/specs/[id]` | Identifier, custom name, status and a **versions table** (no editor); "Create specification" before v1 |
+| `/specs/[id]` | No page of its own: opens its latest version, or setup before v1. The study page lists every version |
 | `/specs/[id]/versions/new` | Wizard step 1 (output dataset); saving creates the next version as a draft |
 | `/specs/[id]/versions/[n]` | A version's content, read-only: Output dataset and Source datasets as collapsed sections, and the **Specification** shown as a document (text before, the table, text after), the way it reads in Word / PDF / Excel: the table fits the page width and long text wraps in its cells (no side scrolling), with a "Full width" switch (Notion-style) remembered per browser. "Continue setup" until setup is finished, then "Edit" while a draft |
 | `/specs/[id]/versions/[n]/edit?step=output|sources|table` | The wizard on an existing draft, one step per page |
@@ -168,7 +168,7 @@ Every page shows breadcrumbs (Projects / BX-100 / 1001 / SPEC-1001-PPK). Create 
 
 ## B0. Setup wizard: output dataset and sources (agreed and built)
 
-A specification is created (study page, dataset type) without a version. On its page the user clicks **Create specification**, which opens a step-by-step wizard (full pages, a stepper at the top):
+A specification is created (study page: name and first version number) without a version. On its page the user clicks **Create specification**, which opens a step-by-step wizard (full pages, a stepper at the top):
 
 1. **Output dataset**: "Save and continue" creates the **v1 draft**.
 2. **Source datasets**: at least one; "Save and continue".

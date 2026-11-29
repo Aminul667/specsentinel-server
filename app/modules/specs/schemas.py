@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from app.modules.projects.schemas import ProjectRef
 from app.modules.reviews.schemas import ReviewRead
@@ -18,24 +18,35 @@ from app.modules.specs.content import (
     SpecRow,
 )
 from app.modules.studies.schemas import StudyRef
-from app.shared.enums import DatasetType, MemberRole, SpecVersionStatus
-from app.shared.schemas import ApiModel, OptionalTitle
+from app.shared.enums import MemberRole, SpecVersionStatus
+from app.shared.schemas import ApiModel
+
+# A specification's name: letters, digits, dots, dashes and underscores (spec-1001)
+SpecName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"
+    ),
+]
 
 
 class SpecCreate(ApiModel):
-    dataset_type: DatasetType
-    custom_name: OptionalTitle = None
+    """A new specification: its name and its first version's number (spec-1001 and 1 make
+    spec-1001-v1). Its versions' names must be unique in the study."""
+
+    name: SpecName
+    start_version: Annotated[int, Field(ge=1, le=999)] = 1
 
 
 class SpecUpdate(ApiModel):
-    """Send null or "" to remove the custom name. The dataset type can't change."""
+    """Rename it (every version's name follows)."""
 
-    custom_name: OptionalTitle = None
+    name: SpecName | None = None
 
 
 class SpecVersionSummary(ApiModel):
     number: int
-    label: str  # SPEC-1001-PPK-v2
+    label: str  # spec-1001-v2
     status: SpecVersionStatus
     # From the version's basics (None only for versions saved before basics existed)
     dataset_name: str | None
@@ -51,11 +62,10 @@ class SpecVersionSummary(ApiModel):
 
 class SpecSummary(ApiModel):
     id: uuid.UUID
-    identifier: str  # SPEC-1001-PPK
-    # SPEC-1001-PPK-v2 for the latest version; just the identifier before the first one
+    identifier: str  # its name, e.g. spec-1001
+    # spec-1001-v2 for the latest version; before the first one, the name it will have
     version_label: str
-    dataset_type: DatasetType
-    custom_name: str | None
+    start_version: int  # the first version's number
     current_version: int | None  # None until the first version is created
     current_status: SpecVersionStatus | None
     study: StudyRef

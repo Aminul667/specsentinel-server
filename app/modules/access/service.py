@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions.app_error import AppError
 from app.modules.auth.permissions import Permission, highest_role, member_permissions
 from app.modules.projects.models import Project, ProjectMember
-from app.modules.specs.models import Spec, SpecMember, spec_identifier
+from app.modules.specs.models import Spec, SpecMember
 from app.modules.studies.models import Study, StudyMember
 from app.modules.workspaces.models import WorkspaceMember
 from app.shared.enums import MemberRole, WorkspaceRole
@@ -367,7 +367,7 @@ async def inner_access_in_projects(
     ).all()
     specs = (
         await db.execute(
-            select(Study.project_id, SpecMember.role, Study.number, Spec.dataset_type)
+            select(Study.project_id, SpecMember.role, Spec.name)
             .join(Spec, Spec.id == SpecMember.spec_id)
             .join(Study, Study.id == Spec.study_id)
             .where(
@@ -380,10 +380,7 @@ async def inner_access_in_projects(
     ).all()
     return _merge_inner(
         [(project_id, role, f"study {number}") for project_id, role, number in studies]
-        + [
-            (project_id, role, spec_identifier(number, dataset_type))
-            for project_id, role, number, dataset_type in specs
-        ]
+        + [(project_id, role, name) for project_id, role, name in specs]
     )
 
 
@@ -396,13 +393,10 @@ async def inner_access_in_studies(
         return {}
     specs = (
         await db.execute(
-            select(Spec.study_id, SpecMember.role, Study.number, Spec.dataset_type)
+            select(Spec.study_id, SpecMember.role, Spec.name)
             .join(Spec, Spec.id == SpecMember.spec_id)
             .join(Study, Study.id == Spec.study_id)
             .where(SpecMember.user_id == user_id, Spec.study_id.in_(ids), Spec.deleted_at.is_(None))
         )
     ).all()
-    return _merge_inner(
-        (study_id, role, spec_identifier(number, dataset_type))
-        for study_id, role, number, dataset_type in specs
-    )
+    return _merge_inner((study_id, role, name) for study_id, role, name in specs)

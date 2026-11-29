@@ -47,16 +47,6 @@ class MemberRole(StrEnum):
     VIEWER = "viewer"
 
 
-class DatasetType(StrEnum):
-    """Kind of analysis dataset a specification describes. The value is used in the
-    specification identifier (SPEC-<study>-<type>), so keep it short and uppercase."""
-
-    PPK = "PPK"  # population PK
-    PKPD = "PKPD"  # PK/PD
-    ER = "ER"  # exposure-response
-    OTH = "OTH"  # other
-
-
 class ProjectStatus(StrEnum):
     """Where a project or a study stands; a completed one is read-only until it's re-opened."""
 

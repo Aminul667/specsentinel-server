@@ -1,17 +1,17 @@
-"""Specifications: one analysis dataset specification for one study, with numbered
-versions. A specification starts with no versions; each version is created from its
-basics (dataset name, format, sort keys, sources) and holds a JSON document validated by
-app/modules/specs/content.py."""
+"""Specifications: an analysis dataset specification in a study, with numbered versions,
+each called <name>-v<number> (spec-1001-v2). A specification starts with no versions; each
+version is created from its basics (dataset name, format, sort keys, sources) and holds a
+JSON document validated by app/modules/specs/content.py."""
 
 import uuid
 from typing import Any
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid, text
+from sqlalchemy import ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
-from app.shared.enums import DatasetType, MemberRole, SpecVersionStatus
+from app.shared.enums import MemberRole, SpecVersionStatus
 from app.shared.models import (
     CreatedAtMixin,
     SoftDeleteMixin,
@@ -20,27 +20,18 @@ from app.shared.models import (
     str_enum,
 )
 
-SPEC_PREFIX = "SPEC"
-
 
 class Spec(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     __tablename__ = "specs"
-    __table_args__ = (
-        # One active specification per dataset type in a study
-        Index(
-            "uq_specs_study_id_dataset_type",
-            "study_id",
-            "dataset_type",
-            unique=True,
-            postgresql_where=text("deleted_at IS NULL"),
-        ),
-    )
 
     study_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("studies.id", ondelete="CASCADE"), index=True
     )
-    dataset_type: Mapped[DatasetType] = mapped_column(str_enum(DatasetType, length=8))
-    custom_name: Mapped[str | None] = mapped_column(String(200))
+    # e.g. spec-1001; its versions are <name>-v<number>, unique in the study (checked in the
+    # service: two specifications may share a name if their version numbers never meet)
+    name: Mapped[str] = mapped_column(String(80))
+    # The first version's number; the next ones count up from it
+    start_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     profile: Mapped[str] = mapped_column(String(32), default="nonmem")
     # Denormalised from the latest version, so lists don't need to join versions.
     # Both None until the first version is created.
@@ -92,11 +83,6 @@ class SpecMember(CreatedAtMixin, Base):
     )
 
 
-def spec_identifier(study_number: str, dataset_type: DatasetType) -> str:
-    """SPEC-1001-PPK"""
-    return f"{SPEC_PREFIX}-{study_number}-{dataset_type.value}"
-
-
-def version_label(identifier: str, version: int) -> str:
-    """SPEC-1001-PPK-v2"""
-    return f"{identifier}-v{version}"
+def version_label(name: str, version: int) -> str:
+    """A version's name: spec-1001-v2."""
+    return f"{name}-v{version}"

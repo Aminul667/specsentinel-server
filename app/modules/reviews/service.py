@@ -16,7 +16,7 @@ from app.modules.reviews.queries import people, version_path
 from app.modules.reviews.schemas import Decision, ReviewDecision, ReviewerCandidate, ReviewSubmit
 from app.modules.sharing.service import grant, issue_invitation
 from app.modules.specs.content import read_content
-from app.modules.specs.models import Spec, SpecVersion, spec_identifier, version_label
+from app.modules.specs.models import Spec, SpecVersion, version_label
 from app.modules.specs.schemas import SpecVersionRead
 from app.modules.specs.service import EDITABLE_STATUSES, STATUS_PHRASES, load_version, read_version
 from app.modules.users.models import User
@@ -82,7 +82,7 @@ async def submit(
     spec, study, _project, spec_access = await access.get_spec(db, user.id, spec_id)
     spec_access.require(Permission.EDIT, "submit this specification for review")
     version = await load_version(db, spec.id, number, for_update=True)
-    label = version_label(spec_identifier(study.number, spec.dataset_type), number)
+    label = version_label(spec.name, number)
     if version.status not in EDITABLE_STATUSES:
         raise AppError(409, f"{label} is {STATUS_PHRASES[version.status]}.")
     content = read_content(version.content)
@@ -114,8 +114,7 @@ async def submit(
         else:
             raise AppError(
                 422,
-                f"{email} can only view {spec_identifier(study.number, spec.dataset_type)}. "
-                "Ask an owner to make them a reviewer.",
+                f"{email} can only view {spec.name}. Ask an owner to make them a reviewer.",
             )
 
     review = SpecReview(
@@ -216,7 +215,7 @@ async def decide(
     notifier: Notifier,
 ) -> SpecVersionRead:
     """Approve or request changes: a picked reviewer, never the submitter. First one decides."""
-    spec, study, _project, spec_access = await access.get_spec(db, user.id, spec_id)
+    spec, _study, _project, spec_access = await access.get_spec(db, user.id, spec_id)
     spec_access.require(Permission.REVIEW, "review this specification")
     version = await load_version(db, spec.id, number, for_update=True)
     review = await _open_review(db, version)
@@ -247,7 +246,7 @@ async def decide(
         else None
     )
     if submitter:
-        label = version_label(spec_identifier(study.number, spec.dataset_type), number)
+        label = version_label(spec.name, number)
         path = version_path(spec.id, number)
         await notify(
             db,

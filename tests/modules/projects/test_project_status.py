@@ -41,8 +41,8 @@ async def test_a_completed_project_is_read_only_until_reopened(
         client.patch(f"/v1/projects/{project_id}", json={"title": "New"}),
         client.post(f"/v1/projects/{project_id}/studies", json={"number": "9"}),
         client.patch(f"/v1/studies/{study_id}", json={"title": "New"}),
-        client.post(f"/v1/studies/{study_id}/specs", json={"datasetType": "PKPD"}),
-        client.patch(f"/v1/specs/{ppk_id}", json={"customName": "x"}),
+        client.post(f"/v1/studies/{study_id}/specs", json={"name": "SPEC-1001-PKPD"}),
+        client.patch(f"/v1/specs/{ppk_id}", json={"name": "x"}),
         client.delete(f"/v1/projects/{project_id}"),
     ]
     for change in changes:

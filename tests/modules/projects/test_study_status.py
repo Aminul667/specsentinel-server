@@ -31,8 +31,8 @@ async def test_a_completed_study_is_read_only_until_reopened(
     # The study and its specifications can't change, and it says the study is why
     for change in [
         client.patch(f"/v1/studies/{study_a}", json={"title": "New"}),
-        client.post(f"/v1/studies/{study_a}/specs", json={"datasetType": "PKPD"}),
-        client.patch(f"/v1/specs/{ppk}", json={"customName": "x"}),
+        client.post(f"/v1/studies/{study_a}/specs", json={"name": "SPEC-1001-PKPD"}),
+        client.patch(f"/v1/specs/{ppk}", json={"name": "x"}),
     ]:
         response = await change
         assert response.status_code == 409, response.text
@@ -45,7 +45,7 @@ async def test_a_completed_study_is_read_only_until_reopened(
 
     reopened = await client.put(f"/v1/studies/{study_a}/status", json={"status": "reopened"})
     assert reopened.json()["status"] == "reopened"
-    assert (await client.patch(f"/v1/specs/{ppk}", json={"customName": "x"})).status_code == 200
+    assert (await client.patch(f"/v1/specs/{ppk}", json={"name": "x"})).status_code == 200
 
     history = (
         await db.scalars(

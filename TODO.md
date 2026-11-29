@@ -21,6 +21,12 @@ Tracked technical debt and follow-up work.
 
 ## Features (not started)
 
+- [ ] **Dataset type was removed (2026-11-29)**, for the user to decide whether it comes back.
+  Specifications had a dataset type (PopPK `PPK`, PK/PD `PKPD`, exposure-response `ER`, other
+  `OTH`), one per type in a study, and their name was built from it (`SPEC-1001-PPK`). They're
+  now named freely (`spec-1001`) with a first version number; existing ones kept the name
+  their type gave them. Bring it back (as an optional field) only if the NONMEM design below
+  needs it, e.g. for templates or checks per kind of dataset. Migration `b756eae65c43`.
 - [ ] **NEXT: design discussion on the NONMEM content of a specification** (design doc part B: B2 content format, B3 consistency hints, B5 PopPK template, B6 open questions). Agree what a variable means to NONMEM: its NONMEM name, kept or dropped (`=DROP`), aliases, required items (`ID`, `TIME`, `DV`…), name rules. It unlocks the `$INPUT` export, consistency checks, the PopPK template and a Number column type. Start with a short list of questions for the user.
 - [ ] Library (global + workspace): reusable variables, derivations and codelists
 - [ ] Spec templates + NONMEM profile (to be discussed: design doc part B)

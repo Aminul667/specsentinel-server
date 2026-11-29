@@ -29,11 +29,11 @@ from app.shared.schemas import ERROR_RESPONSES
 router = APIRouter(tags=["specs"], responses=ERROR_RESPONSES)
 
 
-@router.get("/studies/{study_id}/specs", response_model=list[SpecSummary])
+@router.get("/studies/{study_id}/specs", response_model=list[SpecRead])
 async def list_specs(
     study_id: uuid.UUID, user: CurrentUserModelDep, db: DbSession
-) -> list[SpecSummary]:
-    """The specifications you can see in a study."""
+) -> list[SpecRead]:
+    """The specifications you can see in a study, each with its versions (newest first)."""
     return await service.list_specs(db, user.id, study_id)
 
 
@@ -41,7 +41,10 @@ async def list_specs(
 async def create_spec(
     study_id: uuid.UUID, data: SpecCreate, user: CurrentUserModelDep, db: DbSession
 ) -> SpecRead:
-    """Create a specification in a study: one per dataset type. It has no versions yet."""
+    """Create a specification in a study: its name and first version's number (spec-1001, 1).
+
+    It has no versions yet; its versions' names (spec-1001-v1) must be unique in the study.
+    """
     return await service.create_spec(db, user.id, study_id, data)
 
 
@@ -65,7 +68,7 @@ async def get_spec(spec_id: uuid.UUID, user: CurrentUserModelDep, db: DbSession)
 async def update_spec(
     spec_id: uuid.UUID, data: SpecUpdate, user: CurrentUserModelDep, db: DbSession
 ) -> SpecRead:
-    """Change a specification's custom name (needs edit permission)."""
+    """Rename a specification (needs edit permission); its versions' names follow."""
     return await service.update_spec(db, user.id, spec_id, data)
 
 

@@ -16,7 +16,7 @@ from app.modules.notifications.service import Notifier
 from app.modules.reviews.queries import people, version_path
 from app.modules.reviews.schemas import PersonRead
 from app.modules.specs.content import read_content
-from app.modules.specs.models import Spec, SpecVersion, spec_identifier, version_label
+from app.modules.specs.models import Spec, SpecVersion, version_label
 from app.modules.specs.service import load_version
 from app.modules.studies.models import Study
 from app.modules.users.models import User
@@ -31,8 +31,7 @@ class _Loaded:
 
     @property
     def label(self) -> str:
-        identifier = spec_identifier(self.study.number, self.spec.dataset_type)
-        return version_label(identifier, self.version.number)
+        return version_label(self.spec.name, self.version.number)
 
 
 async def _version(
