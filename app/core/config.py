@@ -69,13 +69,12 @@ class Settings(BaseSettings):
     GOOGLE_REDIRECT_URI: str
 
     # --- File storage: Cloudflare R2 (S3-compatible) for profile images ---
-    # Unset: uploads answer 503. R2_ENDPOINT_URL overrides the R2 endpoint (MinIO locally).
+    # Unset: uploads answer 503.
     R2_ACCOUNT_ID: str | None = None
     R2_ACCESS_KEY_ID: str | None = None
     R2_SECRET_ACCESS_KEY: SecretStr | None = None
     R2_BUCKET: str | None = None
     R2_PUBLIC_URL: str | None = None  # where the bucket's files are public, no trailing /
-    R2_ENDPOINT_URL: str | None = None
 
     @field_validator(
         "COOKIE_DOMAIN",
@@ -87,7 +86,6 @@ class Settings(BaseSettings):
         "R2_ACCESS_KEY_ID",
         "R2_BUCKET",
         "R2_PUBLIC_URL",
-        "R2_ENDPOINT_URL",
         mode="before",
     )
     @classmethod
@@ -130,9 +128,7 @@ class Settings(BaseSettings):
 
     @property
     def r2_endpoint(self) -> str | None:
-        """Where to send uploads: the override, else the account's R2 endpoint."""
-        if self.R2_ENDPOINT_URL:
-            return self.R2_ENDPOINT_URL
+        """Where to send uploads: the account's R2 endpoint."""
         return (
             f"https://{self.R2_ACCOUNT_ID}.r2.cloudflarestorage.com" if self.R2_ACCOUNT_ID else None
         )

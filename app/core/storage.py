@@ -1,4 +1,4 @@
-"""Files in Cloudflare R2 (S3-compatible; MinIO locally): profile images.
+"""Files in Cloudflare R2 (S3-compatible): profile images.
 
 `get_storage` builds the client once from the R2_* settings; it answers 503 while they aren't
 set, so the rest of the app runs without storage. Files are public at R2_PUBLIC_URL/<key>.
