@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
 from app.core.config import settings
+from app.core.database import engine_options
 from app.models import Base
 
 config = context.config
@@ -38,7 +39,7 @@ def _run_migrations(connection: Connection) -> None:
 
 
 async def run_migrations_online() -> None:
-    engine = create_async_engine(settings.DATABASE_URL)
+    engine = create_async_engine(settings.DATABASE_URL, **engine_options())
     async with engine.connect() as connection:
         await connection.run_sync(_run_migrations)
     await engine.dispose()

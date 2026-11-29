@@ -14,7 +14,7 @@ Tracked technical debt and follow-up work.
 ## Infrastructure
 
 - [ ] **Background jobs.** Emails use FastAPI `BackgroundTasks` (no retries, lost if the process stops). Move to `arq` + Redis now that invitations and notifications matter (and the notification digests with it).
-- [ ] **Deployment.** Hosting target not chosen yet. Add `.github/workflows/deploy.yml` (build the Docker image, run `alembic upgrade head` as a release step, deploy) once decided.
+- [ ] **Deployment.** For now: Vercel free plan for trials ([docs/deployment.md](docs/deployment.md)). When moving to a paid host, follow its "Moving to a paid host" checklist, and add `.github/workflows/deploy.yml` (build the Docker image, run `alembic upgrade head` as a release step, deploy).
 - [ ] **Publish `openapi.json`** from CI to where the frontend repo's `pnpm gen:api` can fetch it (staging URL or release artifact).
 - [ ] **Error tracking** (e.g. Sentry) for non-operational errors.
 - [ ] **authlib deprecation warning** about its internal `httpx` import: upstream issue; revisit when upgrading authlib.

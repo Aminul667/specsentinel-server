@@ -87,6 +87,12 @@ ignore = [
 "tests/**" = ["S101", "S105", "S106"] # asserts and test secrets are fine in tests
 
 # ---------------------------------------------------------------------------
+# Vercel (free plan, for trials): the ASGI app to run. Ignored elsewhere; see docs/deployment.md
+# ---------------------------------------------------------------------------
+[tool.vercel]
+entrypoint = "app.main:app"
+
+# ---------------------------------------------------------------------------
 # Pyright
 # ---------------------------------------------------------------------------
 [tool.pyright]

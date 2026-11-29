@@ -40,7 +40,7 @@ Run `uv run poe check` before considering work done. **After adding, moving or r
 
 - **Entry:** [app/main.py](app/main.py) `create_app()` registers middleware, exception handlers and routers. `lifespan` handles startup/shutdown.
 - **Config:** [app/core/config.py](app/core/config.py) `Settings` (pydantic-settings). To add a variable, add a typed field there **and** to `.env.example`.
-- **Database:** [app/core/database.py](app/core/database.py) holds the engine, `SessionLocal`, `Base` (with a naming convention) and `get_db`. **Services commit explicitly** (`await db.commit()`). Register every new module's models in [app/models.py](app/models.py) so Alembic sees them.
+- **Database:** [app/core/database.py](app/core/database.py) holds the engine (`engine_options()`: our own checked pool, or none behind a transaction pooler when `DATABASE_POOLER` is set, as on Vercel; Alembic uses the same), `SessionLocal`, `Base` (with a naming convention) and `get_db`. **Services commit explicitly** (`await db.commit()`). Register every new module's models in [app/models.py](app/models.py) so Alembic sees them.
 - **Modules:** `app/modules/<feature>/` with `router.py` (routes), `schemas.py` (Pydantic request/response), `service.py` (logic, no HTTP) and `models.py` (tables). Add each new router to [app/api/router.py](app/api/router.py).
 - **Auth:** our own access token (15 min) and refresh token (7 days) in httpOnly cookies.
   - Tokens are created and checked in [app/core/security.py](app/core/security.py); [app/modules/auth/cookies.py](app/modules/auth/cookies.py) sets the cookies.
@@ -73,7 +73,7 @@ Run `uv run poe check` before considering work done. **After adding, moving or r
   - Build content from the macros in [_components.html](app/modules/notifications/templates/_components.html): `ui.button`, `ui.tip`, `ui.features`, `ui.divider`, `ui.link_fallback`. Use tables and inline styles only.
   - Colours come from [email_theme.py](app/modules/notifications/email_theme.py) (`colors.primary`…), never hex in templates. They mirror the client's `globals.css` tokens in hex (email clients can't read oklch/CSS variables): **when a token changes in the client, update it there too.**
   - Every new template needs a plain-text `text=` version and an entry in `app/scripts/preview_emails.py` and `tests/modules/notifications/test_email_templates.py`.
-- **Middleware**, in request order: request ID + access log → CORS (only `FRONTEND_URL`) → Origin check (CSRF) → session (Google sign-in state only) → rate limit (slowapi, Redis).
+- **Middleware**, in request order: (only with `TRUST_PROXY_HEADERS`, on serverless hosts: the visitor's IP from `X-Forwarded-For`) → request ID + access log → CORS (only `FRONTEND_URL`) → Origin check (CSRF) → session (Google sign-in state only) → rate limit (slowapi, Redis).
 - **Rate limits:** `@limiter.limit("10/15 minutes")` on the route, which must accept `request: Request`. Named limits are in [app/core/rate_limit.py](app/core/rate_limit.py). `limiter.limit` counts per URL, so a route with an id in its path (`/specs/{id}/…`) needs a shared limit instead (`invitations_limit`, `exports_limit`), which counts per client across all ids and routes using it.
 
 ## Conventions
@@ -94,3 +94,4 @@ Run `uv run poe check` before considering work done. **After adding, moving or r
   - Use the `client`, `db`, `outbox` and `make_user` fixtures from [tests/conftest.py](tests/conftest.py).
   - Tests needing the database use the `db` fixture. They skip when Postgres isn't running, and fail in CI (`REQUIRE_DB=1`).
 - Track follow-up technical debt in [TODO.md](TODO.md).
+- **Deployment** (now Vercel's free plan, for trials): [docs/deployment.md](docs/deployment.md). Anything done only for a host is a setting whose default is the normal-server behaviour, recorded in that document's "What is different" table, in commits starting with `Vercel:`.

@@ -25,9 +25,15 @@ class Settings(BaseSettings):
     FRONTEND_URL: str
     COOKIE_DOMAIN: str | None = None
     COOKIE_SECURE: bool = True
+    # Serverless (Vercel): read the visitor's IP from X-Forwarded-For in the app (a normal
+    # server gets it from `uvicorn --proxy-headers`). See docs/deployment.md.
+    TRUST_PROXY_HEADERS: bool = False
 
     # --- Database / Redis ---
     DATABASE_URL: str
+    # DATABASE_URL is a transaction pooler (Neon's "-pooler" host, PgBouncer), as on Vercel:
+    # no pool of our own and no named prepared statements. See docs/deployment.md.
+    DATABASE_POOLER: bool = False
     REDIS_URL: str
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_DEFAULT: str = "100/minute"
