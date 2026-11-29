@@ -1,7 +1,8 @@
 """Test setup.
 
 - Settings are forced to test values BEFORE the app is imported.
-- Tests that use the `db` fixture need Postgres (`docker compose up -d`). The schema is
+- Tests that use the `db` fixture need Postgres (`docker compose up -d`), its
+  `specsentinel_test` database (on DATABASE_URL's server, or TEST_DATABASE_URL). The schema is
   created once per run and every table is emptied after each test. Without a database
   those tests are skipped, unless REQUIRE_DB=1 (CI) makes that an error.
 - `outbox` captures emails instead of sending them.
@@ -9,13 +10,12 @@
 
 import os
 
+from tests.database_url import test_database_url
+
 os.environ.update(
     {
         "APP_ENV": "test",
-        "DATABASE_URL": os.environ.get(
-            "TEST_DATABASE_URL",
-            "postgresql+asyncpg://specsentinel:specsentinel@localhost:5432/specsentinel_test",
-        ),
+        "DATABASE_URL": test_database_url(),
         "RATE_LIMIT_ENABLED": "false",
         "REQUIRE_EMAIL_VERIFICATION": "true",
         "RATE_LIMIT_STORAGE_URI": "memory://",

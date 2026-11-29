@@ -14,7 +14,8 @@ jobs:
         image: postgres:17-alpine
         env:
           POSTGRES_USER: specsentinel
-          POSTGRES_PASSWORD: specsentinel
+          # A throwaway database for this run only: no password needed
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: specsentinel_test
         ports: ["5432:5432"]
         options: >-
@@ -26,7 +27,7 @@ jobs:
 
     env:
       REQUIRE_DB: "1" # database tests must run, not skip
-      TEST_DATABASE_URL: postgresql+asyncpg://specsentinel:specsentinel@localhost:5432/specsentinel_test
+      TEST_DATABASE_URL: postgresql+asyncpg://specsentinel@localhost:5432/specsentinel_test
 
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +53,7 @@ jobs:
       # Runs on the empty database, before the tests create their own tables
       - name: Migrations apply and match models
         env:
-          DATABASE_URL: postgresql+asyncpg://specsentinel:specsentinel@localhost:5432/specsentinel_test
+          DATABASE_URL: postgresql+asyncpg://specsentinel@localhost:5432/specsentinel_test
         run: |
           uv run alembic upgrade head
           uv run alembic check
