@@ -5,8 +5,10 @@ Add each new module's router here.
 
 from fastapi import APIRouter
 
+from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.comments.router import router as comments_router
+from app.modules.dashboard.router import router as dashboard_router
 from app.modules.exports.router import router as exports_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.programming.router import router as programming_router
@@ -32,3 +34,5 @@ api_router.include_router(reviews_router)
 api_router.include_router(comments_router)
 api_router.include_router(notifications_router)
 api_router.include_router(programming_router)
+api_router.include_router(admin_router)
+api_router.include_router(dashboard_router)

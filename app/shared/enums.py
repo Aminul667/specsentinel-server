@@ -7,8 +7,10 @@ from enum import StrEnum
 
 
 class PlatformRole(StrEnum):
-    """Account-wide role. Access to specs is controlled per spec, not by this."""
+    """Account-wide role (what each may do: PLATFORM_ROLE_PERMISSIONS). Access to projects,
+    studies and specifications is per item, never from this."""
 
+    SUPER_ADMIN = "super_admin"
     ADMIN = "admin"
     USER = "user"
 

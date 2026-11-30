@@ -8,11 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.storage import FileStorage
 from app.modules.users.images import avatar_webp
 from app.modules.users.models import User
-from app.modules.users.schemas import UserRead, UserUpdate
+from app.modules.users.schemas import UserUpdate
 from app.modules.workspaces.service import create_personal_workspace
 from app.shared.enums import PlatformRole, UserStatus
-from app.shared.pagination import Page, QueryParams
-from app.shared.query_builder import paginate
 
 
 def normalize_email(email: str) -> str:
@@ -88,18 +86,3 @@ async def remove_image(db: AsyncSession, user: User, storage: FileStorage | None
     if storage is not None:
         await storage.delete_url(old)
     return user
-
-
-async def list_users(
-    db: AsyncSession, params: QueryParams, *, status: UserStatus | None
-) -> Page[UserRead]:
-    rows, total = await paginate(
-        db,
-        select(User).where(User.deleted_at.is_(None)),
-        params,
-        searchable=[User.name, User.email],
-        sortable={"createdAt": User.created_at, "name": User.name, "email": User.email},
-        default_sort=User.created_at,
-        filters={User.status: status},
-    )
-    return Page.create([UserRead.model_validate(row) for row in rows], total=total, params=params)
