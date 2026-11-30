@@ -30,7 +30,7 @@ Guidance for Claude Code when working in this repository.
 | New migration from model changes | `uv run poe migration "describe change"` |
 | Apply migrations | `uv run poe migrate` |
 | Export OpenAPI for the frontend | `uv run poe openapi` |
-| Create platform admin | `uv run poe seed` |
+| Create the super admin (`SEED_ADMIN_*`; an existing account is made super admin) | `uv run poe seed` |
 | Regenerate project-structure.ini | `uv run poe structure` |
 | Preview every email in Mailpit | `uv run poe emails` |
 
@@ -52,6 +52,7 @@ Run `uv run poe check` before considering work done. **After adding, moving or r
   - `CurrentUserDep` gives the `CurrentUser` schema.
   - `CurrentUserModelDep` gives the ORM `User`.
   - `require_permission(Permission.X)` checks platform permissions.
+  - **Account roles** (`PlatformRole`): user, admin, super admin, each a set of platform permissions in `PLATFORM_ROLE_PERMISSIONS` (`admin:view`: the admin area and statistics; `users:manage`: block or unblock users, resend verification; `roles:manage`: make or remove admins, super admins only). Check permissions, never role names, so a new role is one row. They never give access to projects (an admin sees counts, not contents). [app/modules/admin/](app/modules/admin/) (`/admin/users`, `/admin/stats`): nobody blocks themselves or changes their own role, only a super admin blocks an admin, the last active super admin can't be blocked or demoted, blocking revokes every session. [app/modules/dashboard/](app/modules/dashboard/) (`GET /dashboard/summary`): the signed-in user's own counts (only what they can see).
   - **Project/study/spec access** (owner/editor/reviewer/viewer → `MEMBER_ROLE_PERMISSIONS` in [app/modules/auth/permissions.py](app/modules/auth/permissions.py)) is checked through the access module (below), not with `require_permission`. Something the user can't see returns **404, not 403**.
 - **Projects → studies → specifications** (design: [docs/design/specifications.md](docs/design/specifications.md), Part A built; Part B, the content, still to be discussed). Modules `projects`, `studies`, `specs`.
   - **Every load or list of a project/study/specification goes through [app/modules/access/](app/modules/access/)**: `get_project/get_study/get_spec` (404 if not visible), `visible_*` conditions for lists, `*_roles` for bulk roles. The effective role is the highest of workspace owner/admin, project, study and specification membership. Check actions with `access.require(Permission.EDIT, "...")` (403 with a reason). Never query these tables for a user without it.

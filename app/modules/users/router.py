@@ -1,18 +1,13 @@
-from typing import Annotated
+from fastapi import APIRouter, Request, UploadFile
 
-from fastapi import APIRouter, Depends, Query, Request, UploadFile
-
-from app.api.deps import CurrentUserModelDep, DbSession, require_permission
+from app.api.deps import CurrentUserModelDep, DbSession
 from app.core.rate_limit import IMAGE_UPLOAD_LIMIT, limiter
 from app.core.storage import OptionalStorageDep, StorageDep
-from app.modules.auth.permissions import Permission
 from app.modules.auth.schemas import CurrentUser
 from app.modules.auth.service import build_current_user
 from app.modules.users import service
 from app.modules.users.images import MAX_IMAGE_BYTES
-from app.modules.users.schemas import UserRead, UserUpdate
-from app.shared.enums import UserStatus
-from app.shared.pagination import Page, QueryParams, query_params
+from app.modules.users.schemas import UserUpdate
 from app.shared.schemas import ERROR_RESPONSES
 
 router = APIRouter(prefix="/users", tags=["users"], responses=ERROR_RESPONSES)
@@ -50,17 +45,3 @@ async def remove_my_image(
     """Remove your profile image: your initials show instead."""
     updated = await service.remove_image(db, user, storage)
     return await build_current_user(db, updated)
-
-
-@router.get(
-    "",
-    response_model=Page[UserRead],
-    dependencies=[Depends(require_permission(Permission.USERS_MANAGE))],
-)
-async def list_users(
-    db: DbSession,
-    params: Annotated[QueryParams, Depends(query_params)],
-    status: Annotated[UserStatus | None, Query()] = None,
-) -> Page[UserRead]:
-    """All users (platform admins only). Search by name/email, filter by status."""
-    return await service.list_users(db, params, status=status)

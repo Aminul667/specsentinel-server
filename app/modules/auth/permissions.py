@@ -15,8 +15,9 @@ from app.shared.enums import MemberRole, PlatformRole
 
 class Permission(StrEnum):
     # Platform administration
-    USERS_MANAGE = "users:manage"
-    LIBRARY_MANAGE = "library:manage"
+    ADMIN_VIEW = "admin:view"  # the admin area and platform statistics
+    USERS_MANAGE = "users:manage"  # block or unblock users, resend their verification email
+    ROLES_MANAGE = "roles:manage"  # make or remove admins
 
     # On a project, study or specification
     VIEW = "view"
@@ -28,8 +29,10 @@ class Permission(StrEnum):
     DELETE = "delete"
 
 
+_ADMIN = frozenset({Permission.ADMIN_VIEW, Permission.USERS_MANAGE})
 PLATFORM_ROLE_PERMISSIONS: dict[PlatformRole, frozenset[Permission]] = {
-    PlatformRole.ADMIN: frozenset({Permission.USERS_MANAGE, Permission.LIBRARY_MANAGE}),
+    PlatformRole.SUPER_ADMIN: _ADMIN | {Permission.ROLES_MANAGE},
+    PlatformRole.ADMIN: _ADMIN,
     PlatformRole.USER: frozenset(),
 }
 

@@ -1,10 +1,11 @@
-"""Create the platform admin user (replaces the commented-out seedSuperAdmin).
+"""Create the platform's super admin (who can make other admins).
 
 Set SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD (and optionally SEED_ADMIN_NAME) in .env, then:
 
     uv run poe seed
 
-Safe to run more than once: an existing user with that email is promoted to admin.
+Safe to run more than once: an existing user with that email is made super admin (their
+password is left as it is).
 """
 
 import asyncio
@@ -33,15 +34,15 @@ async def seed_admin() -> None:
                 name=name,
                 password_hash=hash_password(password),
                 email_verified=True,
-                platform_role=PlatformRole.ADMIN,
+                platform_role=PlatformRole.SUPER_ADMIN,
             )
             action = "created"
         else:
-            user.platform_role = PlatformRole.ADMIN
-            action = "promoted to admin"
+            user.platform_role = PlatformRole.SUPER_ADMIN
+            action = "made super admin"
         await db.commit()
     await engine.dispose()
-    print(f"Admin {user.email} {action}.")
+    print(f"Super admin {user.email} {action}.")
 
 
 if __name__ == "__main__":
