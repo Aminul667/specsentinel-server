@@ -12,7 +12,7 @@ Two parts:
 Workspace (personal now; organizations later)
 └── Project            e.g. BX-100 (a compound / development program)
     └── Study          e.g. 1001, 1002, 1003
-        └── Specification   one per dataset type, e.g. PopPK, exposure-response
+        └── Specification   named freely, e.g. spec-1001, with numbered versions
             └── Version     v1, v2, v3...
 ```
 
@@ -21,22 +21,22 @@ Workspace (personal now; organizations later)
 | **Workspace** | Owns projects. Every user has a personal workspace; organization workspaces come later. |
 | **Project** | A development program, identified by a short **code** (e.g. `BX-100`), with optional title, compound, indication and description. |
 | **Study** | A clinical study inside a project, identified by its **study number** (e.g. `1001`), with optional title, phase and description. Study details are entered once and reused by its specifications. |
-| **Specification** | One analysis dataset specification for **one study** (never pooled). A study can have several, one per **dataset type**: `PPK` (PopPK), `PKPD` (PK/PD), `ER` (exposure-response), `OTH` (other). |
+| **Specification** | One analysis dataset specification for **one study** (never pooled). A study can have several, each with its own **name**. (Specifications used to have a dataset type, one per type in a study; it was removed in favour of free names, see TODO.md.) |
 | **Version** | A numbered state of a specification (v1, v2...). A new specification has **no version** until step 1 of its wizard is saved (B0), which creates the **v1 draft**. |
 
 Copying: later, a specification can be **copied from any study of any project**; the copy becomes a new **draft** in the target study (Part B, since it copies content).
 
 ## A2. Naming
 
-Every specification gets an automatic identifier, plus an optional custom name:
+Every specification has a name, and each version a name made from it:
 
 | Part | Example | Rule |
 | --- | --- | --- |
-| Identifier | `SPEC-1001-PPK` | `SPEC` prefix (marks the document as a specification) + study number + dataset type. Generated; never typed. |
-| With version | `SPEC-1001-PPK-v2` | Identifier + `-v` + version number. Used in titles, exports and file names. |
+| Name | `spec-1001` | Typed when it's created (suggested `spec-<study number>`): letters, digits, dots, dashes, underscores. Older ones kept their generated name (`SPEC-1001-PPK`). |
+| With version | `spec-1001-v2` | Name + `-v` + version number. The first version's number is chosen at creation (usually 1); later ones count up. Used in titles, exports and file names. |
 | Custom name | *"PopPK Phase 1 dose escalation"* | Optional, free text (up to 200 characters), shown next to the identifier. Editable. |
 
-A study can't have two specifications of the same dataset type, so the identifier is unique within the project.
+Version names are unique within the study: two specifications may share a name as long as no version name repeats (checked when a specification is created, a version is added and on rename).
 
 ## A3. Access
 
@@ -94,8 +94,8 @@ erDiagram
   specs {
     uuid id PK
     uuid study_id FK
-    string dataset_type "PPK, PKPD, ER or OTH; unique per study"
-    string custom_name
+    string name "spec-1001; versions are name-vN, unique per study"
+    int start_version "the first version's number"
     string profile "nonmem"
     int current_version
     string current_status
@@ -132,10 +132,10 @@ erDiagram
 | `GET /v1/studies/{id}` | Can see it | Study details, its project, your role |
 | `PATCH` / `DELETE /v1/studies/{id}` | edit / delete | Change or delete a study |
 | `GET /v1/studies/{id}/specs` | Can see it | Specifications you can see in the study |
-| `POST /v1/studies/{id}/specs` | edit (study) | Create a specification (dataset type, custom name); no version yet |
+| `POST /v1/studies/{id}/specs` | edit (study) | Create a specification (name, first version number); no version yet |
 | `GET /v1/specs/recent` | Signed in | Recently updated specifications you can see (dashboard) |
 | `GET /v1/specs/{id}` | Can see it | Specification, its versions, study and project, your role |
-| `PATCH` / `DELETE /v1/specs/{id}` | edit / delete | Rename (custom name) or delete |
+| `PATCH` / `DELETE /v1/specs/{id}` | edit / delete | Rename (its versions' names follow) or delete |
 | `POST /v1/specs/{id}/versions` | edit | Step 1: create **v1** as a draft from its output dataset (B0); 409 once the specification has versions |
 | `POST /v1/specs/{id}/versions/next` | edit | Start the next version as a draft **copy of the latest one**, once that is approved (B1) |
 | `DELETE /v1/specs/{id}/versions/{n}` | delete (owners) | Delete the **latest** version while it's a draft or has changes requested; the one before becomes current again (none: back to no version) |
@@ -157,7 +157,7 @@ erDiagram
 | `/projects` | Projects list, search, "New project" |
 | `/projects/[id]` | Project details and its studies, "Add study" |
 | `/studies/[id]` | Study details and its specifications, "New specification" |
-| `/specs/[id]` | Identifier, custom name, status and a **versions table** (no editor); "Create specification" before v1 |
+| `/specs/[id]` | No page of its own: opens its latest version, or setup before v1. The study page lists every version |
 | `/specs/[id]/versions/new` | Wizard step 1 (output dataset); saving creates the next version as a draft |
 | `/specs/[id]/versions/[n]` | A version's content, read-only: Output dataset and Source datasets as collapsed sections, and the **Specification** shown as a document (text before, the table, text after), the way it reads in Word / PDF / Excel: the table fits the page width and long text wraps in its cells (no side scrolling), with a "Full width" switch (Notion-style) remembered per browser. "Continue setup" until setup is finished, then "Edit" while a draft |
 | `/specs/[id]/versions/[n]/edit?step=output|sources|table` | The wizard on an existing draft, one step per page |
@@ -168,7 +168,7 @@ Every page shows breadcrumbs (Projects / BX-100 / 1001 / SPEC-1001-PPK). Create 
 
 ## B0. Setup wizard: output dataset and sources (agreed and built)
 
-A specification is created (study page, dataset type) without a version. On its page the user clicks **Create specification**, which opens a step-by-step wizard (full pages, a stepper at the top):
+A specification is created (study page: name and first version number) without a version. On its page the user clicks **Create specification**, which opens a step-by-step wizard (full pages, a stepper at the top):
 
 1. **Output dataset**: "Save and continue" creates the **v1 draft**.
 2. **Source datasets**: at least one; "Save and continue".
@@ -177,12 +177,12 @@ A specification is created (study page, dataset type) without a version. On its 
    - A fixed first column, **#** (row numbers): can't be edited, moved or deleted, stays in view when scrolling; not stored with the other columns.
    - **Add column** adds a column at once, named "Column N" with the name selected in its header to type over. Click a column name to rename it in place (unique, not "#", max 60).
    - Each column header has a menu in sections (Field type; Column: rename, move left / right, lock / unlock; delete). Hovering a header shows a **drag handle** (drag the column to reorder it; a line shows where it lands) and a **delete** icon (confirmed). Locked columns have no handle and can't be deleted, and nothing is dropped among them. Every change saves at once.
-   - **Field types** (each shown in the menu with an icon, its name and a one-line description; the header shows the icon): **Text** (default; plain text, one or more lines), **Rich text** (formatted: bold, italic, underline, code, superscript, subscript, bullet and numbered lists; edited in a quick editor over the cell with a toolbar (Enter is a new paragraph, Tab moves on, Esc cancels, clicking outside saves) whose ⤢ button continues in a large modal editor (Save / Cancel, Ctrl+Enter saves, asks before discarding changes); shown formatted in the table, clipped to a few lines) and **Status** (one value from a fixed list the user sets when choosing the type, e.g. Draft / To check / Done; edited with "Edit status values"; a status cell is picked from a list). Changing a column's type keeps the content: plain text becomes rich-text paragraphs, rich text becomes its plain text (lines, "- " and "1. " for list items); a status cell whose value isn't in the list is marked, never removed. Stored as `type` and `options` on the column.
+   - **Field types** (each shown in the menu with an icon, its name and a one-line description; the header shows the icon): **Text** (default; plain text, one or more lines), **Rich text** (formatted: bold, italic, underline, code, superscript, subscript, bullet and numbered lists; edited in a quick editor over the cell with a toolbar (Enter is a new paragraph, Tab moves on, Esc cancels, clicking outside saves) whose ⤢ button continues in a large modal editor (Save / Cancel, Ctrl+Enter saves, asks before discarding changes); shown formatted in the table, clipped to a few lines) and **List** (cells are picked from a list; "Edit list" changes it). The list's values come from (`values_from`): **its own values** (a fixed list the user sets, e.g. Draft / To check / Done; one per cell; `options`), **the source datasets** of step 2, or **another column** of the table (`values_column`, a text column such as Variable; it can't be deleted or change type while a list uses it). The linked lists allow several values per cell, stored as "DM, EX", and follow their source as it changes. **Codelists** and **people** are planned as further kinds (shown as "Soon"): each is one more `ListSource` value plus how its values are found. (List columns were "status" columns until content schema 4.) Changing a column's type keeps the content: plain text becomes rich-text paragraphs, rich text becomes its plain text (lines, "- " and "1. " for list items); a list cell whose value isn't in the list is marked, never removed. Stored as `type`, `options`, `values_from` and `values_column` on the column.
    - Rich-text values are Tiptap (ProseMirror) documents stored as JSON strings in the cell. The server ([rich_text.py](../../app/modules/specs/rich_text.py)) accepts only the node and mark types above, drops unknown attributes and refuses anything else, so stored content is always safe to show; the client renders it as React elements, never as raw HTML.
    - **Lock** freezes the column and every column to its left, like freezing panes in a spreadsheet: they stay in view on the left (after #) while the rest scroll with the bar below, so the locked columns are always the first ones. Locked columns can be renamed, but not moved or deleted, and nothing moves past them; new columns go at the end. **Unlock** frees the column and the locked ones to its right. The API enforces it: locked columns keep their position. A tiny lock icon sits at the top of a locked column's header.
    - **Column widths**: drag a header's right edge to resize (80 to 800 px; arrow keys on the edge too; double-click for the automatic width). Saved on the column as `width` (null = automatic), so everyone sees the same; the document view and exports use the widths as proportions of the page.
    - Columns have a stable id, so values stored per column later survive renames and moves. They belong to this version; reusable column sets ("templates") may come later.
-   - **Rows** are the variables. "Add row" adds an empty row at the end and starts typing in its first cell. Cells are edited in place, like a spreadsheet: click (or Enter, or just type) to edit; Enter saves and moves down (Shift+Enter: new line), Tab moves right, Esc cancels, arrows move, Delete empties. Every cell is plain text (Variable included) and saves when you leave it; long text gets a larger editor over the cell.
+   - **Rows** are the variables. "Add row" adds an empty row at the end and starts typing in its first cell. Cells are edited in place, like a spreadsheet: click (or Enter, or just type) to edit; Enter saves and moves down (Shift+Enter: new line), Tab moves right (from the last cell it adds a row and starts in its first cell), Esc cancels, arrows move, Delete empties. Every cell is plain text (Variable included) and saves when you leave it; long text gets a larger editor over the cell.
    - The # column is narrow: it shows the row number, and on hover the row's **drag handle** and **delete** icon in its place. Dragging the handle reorders the row; clicking it (or Enter) opens the row menu: insert above / below, duplicate, move up / down, delete (confirmed). The menus' move items are the keyboard way to reorder.
    - Saving: cells and rows save individually, without the revision check, so people editing different rows don't block each other (same cell: last save wins). Column changes check `columnsRevision`, which only column changes move, so other people's cell saves never make a column change look like a conflict. The client sends one request at a time, in order; the server locks the version row while writing.
    - **Undo**: deleting a column or row shows an "Undo" in its confirmation toast; a row is put back with its values at its place (`POST …/rows` takes `values`), a column with its id, type and width at its place, then its values.
@@ -273,6 +273,15 @@ These states use the existing status colours: Draft (slate), In review (amber), 
 - **Digests**: a job in the API process (every 5 minutes) emails a user, in one email, their unread notifications waiting for a digest once the oldest is older than their interval. Notifications read before then aren't emailed; each is in one digest at most (rows locked, so several servers don't send twice).
 - **Invitations** are always emailed (the email carries the link to accept). People who already have an account also get a notification, and the dashboard lists their open invitations (`GET /invitations/mine`, only once their email is verified) to accept there (`POST /invitations/{id}/accept`).
 - API: `GET /notifications?show=all|unread|read` (latest 50 of those, and the unread count), `GET /notifications/unread-count` (polled for the bell), `POST /notifications/{id}/read`, `POST /notifications/read-all`.
+
+## B1e. Programming an approved version: assignments and workspaces (agreed and built)
+
+Once a version is approved, programmers derive the dataset from it.
+
+- **Assignments** (`GET/PUT …/versions/{n}/assignments`): the **owner** picks the **main programmers** and **QC programmers** of an approved version, **only among people who already have access** to the specification. It's a label of responsibility, not access: nobody's role changes and nobody is invited (access stays the owner's job, through sharing). The newly assigned get an email and a notification linking to their workspace (`assigned`). Anyone who can see the version sees who's assigned; **owners also see each person's progress counts** (to do, in progress, done, blocked), never their marks.
+- **Workspace** (`GET …/versions/{n}/workspace`, `PATCH …/workspace/marks`): **everyone with access has their own, private one** per approved version (owner, editors, reviewers, viewers, programmers alike); no one else sees it. It's the approved table, read-only, where they select rows and give each a **status** (To do, In progress, Done, Blocked: fixed colours, reserved for them), an optional **row colour** (a preset or any custom colour, except ones too close to the status colours) and an optional **note**. Stored as `row_marks` (version, user, row id); a row with none is To do. Not on drafts: 409.
+- **Groups** (`POST …/workspace/groups`, `PATCH/DELETE …/workspace/groups/{id}`; rows join or leave through `groupId` in `PATCH …/workspace/marks`): each person can make their own groups of rows (Dosing, PK concentration…) in their workspace, each with a **name** (unique in the workspace) and a **colour**, at most 50. A row is in **one group at most** (`row_marks.group_id`); sending it to another moves it. The client shows each group as its own table below the full table, which keeps every row: a group is a view of rows, and a row's status, colour and note are the same wherever it shows. Deleting a group ungroups its rows.
+- **Next version**: the first time someone opens their workspace on a newer approved version, their marks and groups are copied from the last approved version they marked or grouped (`workspace_starts` records it, so it happens once). Unchanged rows keep their status; changed rows go back to To do (keeping colour, note and group); removed rows are left behind.
 
 ## B1a. Export (agreed and built)
 

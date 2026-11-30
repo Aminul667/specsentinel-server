@@ -10,10 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.main import app
 from app.modules.projects.models import ProjectMember
-from app.modules.specs import service as specs_service
-from app.modules.studies import service as studies_service
 from app.shared.enums import MemberRole
 from tests.conftest import UserFactory, login
+from tests.members import add_spec_member, add_study_member
 
 
 @asynccontextmanager
@@ -35,10 +34,10 @@ async def create_tree(client: httpx.AsyncClient) -> dict[str, Any]:
         await client.post(f"/v1/projects/{project['id']}/studies", json={"number": "1002"})
     ).json()
     ppk = (
-        await client.post(f"/v1/studies/{study_a['id']}/specs", json={"datasetType": "PPK"})
+        await client.post(f"/v1/studies/{study_a['id']}/specs", json={"name": "SPEC-1001-PPK"})
     ).json()
     er = (
-        await client.post(f"/v1/studies/{study_a['id']}/specs", json={"datasetType": "ER"})
+        await client.post(f"/v1/studies/{study_a['id']}/specs", json={"name": "SPEC-1001-ER"})
     ).json()
     return {"project": project, "study_a": study_a, "study_b": study_b, "ppk": ppk, "er": er}
 
@@ -71,14 +70,13 @@ async def test_create_project_study_and_spec(
 
     response = await client.post(
         f"/v1/studies/{study['id']}/specs",
-        json={"datasetType": "PPK", "customName": "PopPK dose escalation"},
+        json={"name": "SPEC-1001-PPK", "startVersion": 1},
     )
     assert response.status_code == 201
     spec = response.json()
-    assert spec["identifier"] == "SPEC-1001-PPK"
-    assert spec["customName"] == "PopPK dose escalation"
-    # No version until its basics are filled in
-    assert spec["versionLabel"] == "SPEC-1001-PPK"
+    assert (spec["identifier"], spec["startVersion"]) == ("SPEC-1001-PPK", 1)
+    # No version until its basics are filled in; the first will be called this
+    assert spec["versionLabel"] == "SPEC-1001-PPK-v1"
     assert spec["currentVersion"] is None
     assert spec["currentStatus"] is None
     assert spec["versions"] == []
@@ -106,10 +104,12 @@ async def test_duplicates_are_rejected(client: httpx.AsyncClient, make_user: Use
     assert response.status_code == 409
 
     response = await client.post(
-        f"/v1/studies/{tree['study_a']['id']}/specs", json={"datasetType": "PPK"}
+        f"/v1/studies/{tree['study_a']['id']}/specs", json={"name": "SPEC-1001-PPK"}
     )
     assert response.status_code == 409
-    assert response.json()["message"] == "Study 1001 already has a PopPK specification."
+    assert response.json()["message"] == (
+        "Study 1001 already has SPEC-1001-PPK-v1. Pick another name or version number."
+    )
 
 
 async def test_invalid_codes_are_rejected(
@@ -142,12 +142,16 @@ async def test_rename_spec(client: httpx.AsyncClient, make_user: UserFactory) ->
     await login(client, "ann@example.com")
     tree = await create_tree(client)
 
-    response = await client.patch(
-        f"/v1/specs/{tree['ppk']['id']}", json={"customName": "Final PopPK"}
-    )
-    assert response.json()["customName"] == "Final PopPK"
-    response = await client.patch(f"/v1/specs/{tree['ppk']['id']}", json={"customName": ""})
-    assert response.json()["customName"] is None
+    response = await client.patch(f"/v1/specs/{tree['ppk']['id']}", json={"name": "spec-1001"})
+    assert response.json()["identifier"] == "spec-1001"
+    assert response.json()["versionLabel"] == "spec-1001-v1"
+    # Not to a name another specification's versions use, nor one with spaces
+    taken = await client.patch(f"/v1/specs/{tree['ppk']['id']}", json={"name": "spec-1001"})
+    assert taken.status_code == 200  # its own name is fine
+    clash = await client.patch(f"/v1/specs/{tree['er']['id']}", json={"name": "SPEC-1001"})
+    assert clash.status_code == 409
+    bad = await client.patch(f"/v1/specs/{tree['er']['id']}", json={"name": "my spec"})
+    assert bad.status_code == 422
 
 
 # --- Access ---------------------------------------------------------------------------
@@ -198,7 +202,7 @@ async def test_project_member_sees_everything(
             f"/v1/projects/{tree['project']['id']}/studies", json={"number": "9"}
         )
         assert response.status_code == 403
-        response = await other.patch(f"/v1/specs/{tree['ppk']['id']}", json={"customName": "x"})
+        response = await other.patch(f"/v1/specs/{tree['ppk']['id']}", json={"name": "x"})
         assert response.status_code == 403
 
 
@@ -209,9 +213,7 @@ async def test_study_member_sees_that_study_only(
     ben = await make_user("ben@example.com")
     await login(client, "ann@example.com")
     tree = await create_tree(client)
-    await studies_service.add_member(
-        db, uuid.UUID(tree["study_a"]["id"]), ben.id, MemberRole.EDITOR, ann.id
-    )
+    await add_study_member(db, uuid.UUID(tree["study_a"]["id"]), ben.id, MemberRole.EDITOR, ann.id)
     await db.commit()
 
     async with signed_in("ben@example.com") as other:
@@ -229,7 +231,7 @@ async def test_study_member_sees_that_study_only(
 
         # Editor on the study: can add specifications there, but not studies to the project
         response = await other.post(
-            f"/v1/studies/{tree['study_a']['id']}/specs", json={"datasetType": "OTH"}
+            f"/v1/studies/{tree['study_a']['id']}/specs", json={"name": "SPEC-1001-OTH"}
         )
         assert response.status_code == 201
         response = await other.post(
@@ -245,9 +247,7 @@ async def test_spec_member_sees_that_spec_only(
     ben = await make_user("ben@example.com")
     await login(client, "ann@example.com")
     tree = await create_tree(client)
-    await specs_service.add_member(
-        db, uuid.UUID(tree["ppk"]["id"]), ben.id, MemberRole.REVIEWER, ann.id
-    )
+    await add_spec_member(db, uuid.UUID(tree["ppk"]["id"]), ben.id, MemberRole.REVIEWER, ann.id)
     await db.commit()
 
     async with signed_in("ben@example.com") as other:

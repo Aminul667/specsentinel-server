@@ -14,9 +14,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.exports.models import SpecExport
-from app.modules.specs import service as specs_service
 from app.shared.enums import MemberRole
 from tests.conftest import UserFactory, login
+from tests.members import add_spec_member
 from tests.modules.projects.test_projects import create_tree, signed_in
 from tests.modules.projects.test_spec_versions import OUTPUT, SOURCES, approve_latest
 
@@ -152,7 +152,7 @@ async def test_viewers_export_and_others_dont_see_it(
     await make_user("eve@example.com")
     await login(client, "ann@example.com")
     spec, url = await make_version(client)
-    await specs_service.add_member(db, uuid.UUID(spec["id"]), ben.id, MemberRole.VIEWER, ann.id)
+    await add_spec_member(db, uuid.UUID(spec["id"]), ben.id, MemberRole.VIEWER, ann.id)
     await db.commit()
 
     async with signed_in("ben@example.com") as viewer:

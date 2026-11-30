@@ -9,9 +9,9 @@ from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.notifications.email import OutgoingEmail
-from app.modules.specs import service as specs_service
 from app.shared.enums import MemberRole
 from tests.conftest import UserFactory, login
+from tests.members import add_spec_member
 from tests.modules.exports.test_exports import make_version
 from tests.modules.projects.test_projects import create_tree, signed_in
 from tests.modules.projects.test_spec_versions import OUTPUT
@@ -33,7 +33,7 @@ async def team(
     ):
         user = await make_user(f"{name}@example.com", name=name.title())
         ids[name] = user.id
-        await specs_service.add_member(db, uuid.UUID(spec["id"]), user.id, role, ann.id)
+        await add_spec_member(db, uuid.UUID(spec["id"]), user.id, role, ann.id)
     await db.commit()
     return spec, ids
 

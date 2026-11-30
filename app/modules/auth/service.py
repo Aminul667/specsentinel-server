@@ -76,6 +76,7 @@ async def build_current_user(db: AsyncSession, user: User) -> CurrentUser:
         email=user.email,
         name=user.name,
         image_url=user.image_url,
+        phone=user.phone,
         email_verified=user.email_verified,
         has_password=user.has_password,
         platform_role=user.platform_role,

@@ -8,15 +8,21 @@ from app.core.exceptions.app_error import AppError
 from app.modules import access
 from app.modules.access.service import Access
 from app.modules.auth.permissions import Permission, member_permissions
-from app.modules.projects.models import Project, ProjectMember
-from app.modules.projects.schemas import ProjectCreate, ProjectRead, ProjectUpdate
+from app.modules.projects.models import Project, ProjectMember, ProjectStatusChange
+from app.modules.projects.schemas import (
+    ProjectCreate,
+    ProjectRead,
+    ProjectStatusUpdate,
+    ProjectUpdate,
+)
 from app.modules.studies.models import Study
 from app.modules.users.models import User
 from app.modules.workspaces.service import get_personal_workspace
-from app.shared.enums import MemberRole
+from app.shared.enums import MemberRole, ProjectStatus
 from app.shared.pagination import Page, QueryParams
 from app.shared.query_builder import paginate
 from app.shared.schemas import InnerAccessRead
+from app.shared.status import check_status_change
 
 
 def to_read(
@@ -32,10 +38,11 @@ def to_read(
         compound=project.compound,
         indication=project.indication,
         description=project.description,
+        status=project.status,
         study_count=study_count,
         my_role=role,
         inner_access=InnerAccessRead(role=inner.role, places=inner.places) if inner else None,
-        permissions=member_permissions(role),
+        permissions=member_permissions(role, locked=project.locked),
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -101,7 +108,7 @@ async def create_project(db: AsyncSession, user: User, data: ProjectCreate) -> P
 
 
 async def list_projects(
-    db: AsyncSession, user_id: uuid.UUID, params: QueryParams
+    db: AsyncSession, user_id: uuid.UUID, params: QueryParams, status: ProjectStatus | None = None
 ) -> Page[ProjectRead]:
     rows, total = await paginate(
         db,
@@ -114,6 +121,7 @@ async def list_projects(
             "code": Project.code,
         },
         default_sort=Project.updated_at,
+        filters={Project.status: status},
     )
     projects: list[Project] = rows
     roles = await access.project_roles(db, user_id, projects)
@@ -157,3 +165,25 @@ async def delete_project(db: AsyncSession, user_id: uuid.UUID, project_id: uuid.
     project_access.require(Permission.DELETE, "delete this project")
     project.deleted_at = datetime.now(UTC)
     await db.commit()
+
+
+async def set_status(
+    db: AsyncSession, user: User, project_id: uuid.UUID, data: ProjectStatusUpdate
+) -> ProjectRead:
+    """The owner completes the project (read-only) or re-opens it; each change is recorded."""
+    project, project_access = await access.get_project(db, user.id, project_id)
+    if not project_access.is_owner:
+        raise AppError(403, "Only the project's owner can change its status.")
+    check_status_change(project.status, data.status, "project")
+    db.add(
+        ProjectStatusChange(
+            project_id=project.id,
+            from_status=project.status,
+            to_status=data.status,
+            changed_by_id=user.id,
+        )
+    )
+    project.status = data.status
+    await db.commit()
+    await db.refresh(project)
+    return await read_project(db, user.id, project, project_access)

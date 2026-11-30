@@ -8,10 +8,10 @@ import httpx
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.specs import service as specs_service
 from app.modules.specs.models import Spec, SpecVersion
 from app.shared.enums import MemberRole, SpecVersionStatus
 from tests.conftest import UserFactory, login
+from tests.members import add_spec_member
 from tests.modules.projects.test_projects import create_tree, signed_in
 
 OUTPUT: dict[str, Any] = {
@@ -148,7 +148,7 @@ async def test_viewers_cannot_create_or_edit_versions(
     ppk, er = tree["ppk"], tree["er"]
     await client.post(f"/v1/specs/{ppk['id']}/versions", json=OUTPUT)
     for spec in (ppk, er):
-        await specs_service.add_member(db, uuid.UUID(spec["id"]), ben.id, MemberRole.VIEWER, ann.id)
+        await add_spec_member(db, uuid.UUID(spec["id"]), ben.id, MemberRole.VIEWER, ann.id)
     await db.commit()
 
     async with signed_in("ben@example.com") as other:
@@ -329,7 +329,7 @@ async def test_rows_are_edited_cell_by_cell(
     assert version["rows"][0]["values"] == {variable: "DV"}
 
 
-async def test_status_columns_list_their_values(
+async def test_list_columns_with_their_own_values(
     client: httpx.AsyncClient, make_user: UserFactory
 ) -> None:
     await make_user("ann@example.com")
@@ -343,24 +343,84 @@ async def test_status_columns_list_their_values(
         await client.put(url, json={"columns": [{"name": "Check"}], "columnsRevision": 0})
     ).json()
     check = version["columns"][0]
-    assert (check["type"], check["options"]) == ("text", [])
+    assert (check["type"], check["options"], check["valuesFrom"]) == ("text", [], "own")
 
-    status = {**check, "type": "status", "options": [" Draft ", "Done"]}
-    version = (await client.put(url, json={"columns": [status], "columnsRevision": 1})).json()
+    listed = {**check, "type": "list", "options": [" Draft ", "Done"]}
+    version = (await client.put(url, json={"columns": [listed], "columnsRevision": 1})).json()
     assert (version["columns"][0]["type"], version["columns"][0]["options"]) == (
-        "status",
+        "list",
         ["Draft", "Done"],
     )
 
     bad_cases: list[dict[str, Any]] = [
-        {**check, "type": "status", "options": []},  # needs values
-        {**check, "type": "status", "options": ["Done", "done"]},  # no repeats
-        {**check, "type": "text", "options": ["Done"]},  # only status has values
+        {**check, "type": "list", "options": []},  # needs values
+        {**check, "type": "list", "options": ["Done", "done"]},  # no repeats
+        {**check, "type": "text", "options": ["Done"]},  # only lists have values
+        {**check, "type": "status", "options": ["Done"]},  # now a list column
         {**check, "type": "number"},  # not a type
     ]
     for bad in bad_cases:
         response = await client.put(url, json={"columns": [bad], "columnsRevision": 2})
         assert response.status_code == 422, bad
+
+
+async def test_list_columns_linked_to_sources_or_another_column(
+    client: httpx.AsyncClient, make_user: UserFactory
+) -> None:
+    await make_user("ann@example.com")
+    await login(client, "ann@example.com")
+    spec = (await create_tree(client))["ppk"]
+    await client.post(f"/v1/specs/{spec['id']}/versions", json=OUTPUT)
+    url = f"/v1/specs/{spec['id']}/versions/1/columns"
+    version = (
+        await client.put(
+            url,
+            json={"columns": [{"name": "Variable"}, {"name": "Source"}], "columnsRevision": 0},
+        )
+    ).json()
+    variable, source = version["columns"]
+
+    # The source datasets of step 2, or the values of another (text) column
+    linked = [
+        variable,
+        {**source, "type": "list", "valuesFrom": "sources"},
+        {
+            "name": "Derived from",
+            "type": "list",
+            "valuesFrom": "column",
+            "valuesColumn": variable["id"],
+        },
+    ]
+    version = (await client.put(url, json={"columns": linked, "columnsRevision": 1})).json()
+    assert [(c["type"], c["valuesFrom"], c["valuesColumn"]) for c in version["columns"]] == [
+        ("text", "own", None),
+        ("list", "sources", None),
+        ("list", "column", variable["id"]),
+    ]
+    derived = version["columns"][2]
+
+    bad_cases: list[list[dict[str, Any]]] = [
+        # A linked list has no values of its own
+        [variable, {**source, "type": "list", "valuesFrom": "sources", "options": ["DM"]}],
+        # Linked to a column: it names one, that is there, not itself, holding plain text
+        [variable, {**source, "type": "list", "valuesFrom": "column"}],
+        [variable, {**source, "type": "list", "valuesFrom": "column", "valuesColumn": "nothere"}],
+        [
+            variable,
+            {**source, "type": "list", "valuesFrom": "column", "valuesColumn": source["id"]},
+        ],
+        [{**variable, "type": "rich_text"}, derived],
+        # Only list columns take values from elsewhere
+        [variable, {**source, "valuesFrom": "sources"}],
+    ]
+    for bad in bad_cases:
+        response = await client.put(url, json={"columns": bad, "columnsRevision": 2})
+        assert response.status_code == 422, bad
+
+    # The linked column can't go while a list takes its values from it
+    gone = await client.put(url, json={"columns": [derived], "columnsRevision": 2})
+    assert gone.status_code == 422
+    assert "isn't there" in gone.text
 
 
 async def test_rich_text_cells(client: httpx.AsyncClient, make_user: UserFactory) -> None:
@@ -689,9 +749,7 @@ async def test_only_owners_delete_drafts(
     spec = (await create_tree(client))["ppk"]
     url = f"/v1/specs/{spec['id']}/versions"
     await client.post(url, json=OUTPUT)
-    await specs_service.add_member(
-        db, uuid.UUID(spec["id"]), editor.id, MemberRole.EDITOR, editor.id
-    )
+    await add_spec_member(db, uuid.UUID(spec["id"]), editor.id, MemberRole.EDITOR, editor.id)
     await db.commit()
 
     async with signed_in("ed@example.com") as ed:

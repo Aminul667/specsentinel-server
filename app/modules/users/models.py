@@ -16,6 +16,8 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     name: Mapped[str] = mapped_column(String(200))
     image_url: Mapped[str | None] = mapped_column(String(2048))
+    # Optional, international format (E.164, e.g. +8801712345678); only they see it
+    phone: Mapped[str | None] = mapped_column(String(32))
     # NULL for accounts that only sign in with Google
     password_hash: Mapped[str | None] = mapped_column(String(255))
     platform_role: Mapped[PlatformRole] = mapped_column(

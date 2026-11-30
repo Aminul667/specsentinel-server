@@ -1,9 +1,12 @@
+import asyncio
 import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.storage import FileStorage
+from app.modules.users.images import avatar_webp
 from app.modules.users.models import User
 from app.modules.users.schemas import UserRead, UserUpdate
 from app.modules.workspaces.service import create_personal_workspace
@@ -60,7 +63,30 @@ async def create_user(
 async def update_profile(db: AsyncSession, user: User, data: UserUpdate) -> User:
     if data.name is not None:
         user.name = data.name
+    if "phone" in data.model_fields_set:
+        user.phone = data.phone
     await db.commit()
+    return user
+
+
+async def set_image(db: AsyncSession, user: User, data: bytes, storage: FileStorage) -> User:
+    """A new profile image: processed, stored under a new key, then the old one deleted."""
+    webp = await asyncio.to_thread(avatar_webp, data)
+    url = await storage.put(f"avatars/{user.id}/{uuid.uuid4().hex}.webp", webp, "image/webp")
+    old = user.image_url
+    user.image_url = url
+    await db.commit()
+    await storage.delete_url(old)
+    return user
+
+
+async def remove_image(db: AsyncSession, user: User, storage: FileStorage | None) -> User:
+    """No profile image (initials show instead); ours is deleted from storage."""
+    old = user.image_url
+    user.image_url = None
+    await db.commit()
+    if storage is not None:
+        await storage.delete_url(old)
     return user
 
 

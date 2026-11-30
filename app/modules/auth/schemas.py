@@ -71,6 +71,7 @@ class CurrentUser(ApiModel):
     email: str
     name: str
     image_url: str | None
+    phone: str | None  # only ever sent to the user themselves
     email_verified: bool
     has_password: bool
     platform_role: PlatformRole

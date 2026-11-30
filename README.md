@@ -13,7 +13,7 @@ Built with FastAPI, SQLAlchemy 2.0 (async), PostgreSQL and Redis.
 Run these once, from the project folder:
 
 ```bash
-cp .env.example .env          # then fill in real values (see "Google sign-in" below)
+cp .env.example .env          # then fill in real values: POSTGRES_PASSWORD (also in DATABASE_URL), Google sign-in…
 docker compose up -d          # start Postgres, Redis, Mailpit and Adminer
 uv sync                       # install dependencies
 uv run poe migrate            # create the database tables
@@ -95,7 +95,7 @@ default) to **PostgreSQL**, or you'll get "Connection refused". The login detail
 | --- | --- |
 | System | PostgreSQL |
 | Server | `postgres` |
-| Username / Password | `specsentinel` / `specsentinel` |
+| Username / Password | `specsentinel` / your `POSTGRES_PASSWORD` from `.env` |
 | Database | `specsentinel` (tests use `specsentinel_test`) |
 
 Click a table, then **Select data** to browse rows. You can also edit rows or run SQL with

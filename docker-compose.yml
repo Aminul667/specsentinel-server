@@ -1,11 +1,13 @@
 # Local infrastructure for development and tests.
 # The API itself runs on your machine with `uv run poe dev`.
+# Passwords come from .env (Docker Compose reads it): see .env.example.
 services:
   postgres:
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: specsentinel
-      POSTGRES_PASSWORD: specsentinel
+      # Used when the volume is first created; later changes need ALTER USER in the database
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
       POSTGRES_DB: specsentinel
     ports:
       - "5432:5432"
@@ -36,7 +38,7 @@ services:
       - "1026:1025"   # host 1026 (1025 is often taken by another Mailpit)
       - "8026:8025"
 
-  # Database browser (like Prisma Studio). Open (pre-selects PostgreSQL; password specsentinel):
+  # Database browser (like Prisma Studio). Open (pre-selects PostgreSQL; password: POSTGRES_PASSWORD):
   # http://localhost:8081/?pgsql=postgres&username=specsentinel&db=specsentinel
   adminer:
     image: adminer:4.8.1

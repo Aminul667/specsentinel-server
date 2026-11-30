@@ -1,10 +1,10 @@
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions.app_error import AppError
@@ -24,7 +24,7 @@ from app.modules.specs.content import (
     SpecRow,
     read_content,
 )
-from app.modules.specs.models import Spec, SpecMember, SpecVersion, spec_identifier, version_label
+from app.modules.specs.models import Spec, SpecVersion, version_label
 from app.modules.specs.rich_text import normalize_rich_text, plain_to_rich, rich_to_plain
 from app.modules.specs.schemas import (
     ColumnsUpdate,
@@ -48,8 +48,6 @@ from app.modules.studies.schemas import StudyRef
 from app.modules.users.models import User
 from app.shared.enums import MemberRole, SpecVersionStatus
 
-DATASET_TYPE_NAMES = {"PPK": "PopPK", "PKPD": "PK/PD", "ER": "exposure-response", "OTH": "other"}
-
 # Versions whose basics (and later content) can still be changed
 EDITABLE_STATUSES = {SpecVersionStatus.DRAFT, SpecVersionStatus.CHANGES_REQUESTED}
 STATUS_PHRASES = {
@@ -70,21 +68,20 @@ def _role(spec_access: access.Access) -> MemberRole:
 def _summary_fields(
     spec: Spec, study: Study, project: Project, role: MemberRole
 ) -> dict[str, object]:
-    identifier = spec_identifier(study.number, spec.dataset_type)
+    identifier = spec.name
     return {
         "id": spec.id,
         "identifier": identifier,
-        "version_label": (
-            version_label(identifier, spec.current_version) if spec.current_version else identifier
-        ),
-        "dataset_type": spec.dataset_type,
-        "custom_name": spec.custom_name,
+        "version_label": version_label(identifier, spec.current_version or spec.start_version),
+        "start_version": spec.start_version,
         "current_version": spec.current_version,
         "current_status": spec.current_status,
-        "study": StudyRef(id=study.id, number=study.number, title=study.title),
-        "project": ProjectRef(id=project.id, code=project.code, title=project.title),
+        "study": StudyRef(id=study.id, number=study.number, title=study.title, status=study.status),
+        "project": ProjectRef(
+            id=project.id, code=project.code, title=project.title, status=project.status
+        ),
         "my_role": role,
-        "permissions": member_permissions(role),
+        "permissions": member_permissions(role, locked=access.lock_of(project, study) is not None),
         "created_at": spec.created_at,
         "updated_at": spec.updated_at,
     }
@@ -129,7 +126,7 @@ def _new_version_blocked(spec: Spec, identifier: str) -> str | None:
 async def _to_read(
     db: AsyncSession, spec: Spec, study: Study, project: Project, role: MemberRole
 ) -> SpecRead:
-    identifier = spec_identifier(study.number, spec.dataset_type)
+    identifier = spec.name
     rows = (
         await db.execute(
             select(SpecVersion, User.name)
@@ -151,28 +148,48 @@ async def _to_read(
     )
 
 
+async def _check_labels_free(
+    db: AsyncSession,
+    study: Study,
+    name: str,
+    numbers: Iterable[int],
+    *,
+    but: uuid.UUID | None,
+) -> None:
+    """409 if another specification in the study already uses one of these version names
+    (<name>-v<number>; a specification uses its first version's number up to its latest).
+    Names compare without case: spec-1001 and SPEC-1001 are the same."""
+    query = select(Spec).where(
+        Spec.study_id == study.id,
+        func.lower(Spec.name) == name.lower(),
+        Spec.deleted_at.is_(None),
+    )
+    if but is not None:
+        query = query.where(Spec.id != but)
+    wanted = set(numbers)
+    for other in (await db.scalars(query)).all():
+        used = range(other.start_version, (other.current_version or other.start_version) + 1)
+        if clash := sorted(wanted & set(used)):
+            raise AppError(
+                409,
+                f"Study {study.number} already has {version_label(other.name, clash[0])}. "
+                "Pick another name or version number.",
+            )
+
+
 async def create_spec(
     db: AsyncSession, user_id: uuid.UUID, study_id: uuid.UUID, data: SpecCreate
 ) -> SpecRead:
-    """Create the specification only; its first version comes from `create_version`."""
+    """Create the specification only (its name and first version's number); that version
+    comes from `create_version`."""
     study, project, study_access = await access.get_study(db, user_id, study_id)
     study_access.require(Permission.EDIT, "create specifications in this study")
-
-    taken = await db.scalar(
-        select(Spec.id).where(
-            Spec.study_id == study.id,
-            Spec.dataset_type == data.dataset_type,
-            Spec.deleted_at.is_(None),
-        )
-    )
-    if taken is not None:
-        kind = DATASET_TYPE_NAMES[data.dataset_type.value]
-        raise AppError(409, f"Study {study.number} already has a {kind} specification.")
+    await _check_labels_free(db, study, data.name, [data.start_version], but=None)
 
     spec = Spec(
         study_id=study.id,
-        dataset_type=data.dataset_type,
-        custom_name=data.custom_name,
+        name=data.name,
+        start_version=data.start_version,
         created_by_id=user_id,
     )
     db.add(spec)
@@ -185,16 +202,17 @@ async def create_spec(
     return await _to_read(db, spec, study, project, _role(study_access))
 
 
-async def list_specs(
-    db: AsyncSession, user_id: uuid.UUID, study_id: uuid.UUID
-) -> list[SpecSummary]:
+async def list_specs(db: AsyncSession, user_id: uuid.UUID, study_id: uuid.UUID) -> list[SpecRead]:
+    """The study's specifications you can see, each with its versions."""
     study, project, study_access = await access.get_study(db, user_id, study_id)
     query = select(Spec).where(Spec.study_id == study.id, Spec.deleted_at.is_(None))
     if study_access.role is None:
         query = query.where(access.visible_specs(user_id))
-    specs = list((await db.scalars(query.order_by(Spec.dataset_type))).all())
+    specs = list((await db.scalars(query.order_by(Spec.name, Spec.start_version))).all())
     roles = await access.spec_roles(db, user_id, specs, {study.id: study_access.role})
-    return [to_summary(spec, study, project, role) for spec in specs if (role := roles[spec.id])]
+    return [
+        await _to_read(db, spec, study, project, role) for spec in specs if (role := roles[spec.id])
+    ]
 
 
 async def recent_specs(db: AsyncSession, user_id: uuid.UUID, limit: int) -> list[SpecSummary]:
@@ -237,8 +255,10 @@ async def update_spec(
 ) -> SpecRead:
     spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
     spec_access.require(Permission.EDIT, "rename this specification")
-    if "custom_name" in data.model_fields_set:
-        spec.custom_name = data.custom_name
+    if data.name is not None and data.name != spec.name:
+        numbers = range(spec.start_version, (spec.current_version or spec.start_version) + 1)
+        await _check_labels_free(db, study, data.name, numbers, but=spec.id)
+        spec.name = data.name
     await db.commit()
     await db.refresh(spec)
     return await _to_read(db, spec, study, project, _role(spec_access))
@@ -249,20 +269,6 @@ async def delete_spec(db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID) 
     spec_access.require(Permission.DELETE, "delete this specification")
     spec.deleted_at = datetime.now(UTC)
     await db.commit()
-
-
-async def add_member(
-    db: AsyncSession,
-    spec_id: uuid.UUID,
-    user_id: uuid.UUID,
-    role: MemberRole,
-    added_by_id: uuid.UUID,
-) -> None:
-    """Give someone access to one specification (for invitations later, and tests).
-
-    The caller commits.
-    """
-    db.add(SpecMember(spec_id=spec_id, user_id=user_id, role=role, added_by_id=added_by_id))
 
 
 # --- Versions ------------------------------------------------------------------------
@@ -276,14 +282,14 @@ async def _version_read(
     project: Project,
     role: MemberRole,
 ) -> SpecVersionRead:
-    identifier = spec_identifier(study.number, spec.dataset_type)
+    identifier = spec.name
     creator = (
         await db.scalar(select(User.name).where(User.id == version.created_by_id))
         if version.created_by_id
         else None
     )
     content = read_content(version.content)
-    permissions = member_permissions(role)
+    permissions = member_permissions(role, locked=access.lock_of(project, study) is not None)
     if version.status not in EDITABLE_STATUSES:
         permissions = [p for p in permissions if p != Permission.EDIT]
     if version.status == SpecVersionStatus.APPROVED:
@@ -313,7 +319,7 @@ async def create_version(
     spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
     spec_access.require(Permission.EDIT, "create versions of this specification")
     if spec.current_version is not None:
-        identifier = spec_identifier(study.number, spec.dataset_type)
+        identifier = spec.name
         raise AppError(
             409,
             f"{identifier} already has versions. Later versions start as a copy of the "
@@ -329,7 +335,7 @@ async def start_next_version(
     """Start the next version as a draft copy of the latest one, once that is approved."""
     spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
     spec_access.require(Permission.EDIT, "create versions of this specification")
-    identifier = spec_identifier(study.number, spec.dataset_type)
+    identifier = spec.name
     if spec.current_version is None:
         raise AppError(409, f"{identifier} has no version yet. Create v1 first.")
     if blocked := _new_version_blocked(spec, identifier):
@@ -349,7 +355,8 @@ async def _add_version(
 ) -> SpecVersionRead:
     """Add the specification's next version as a draft with this content."""
     spec, study, project, spec_access = loaded
-    number = (spec.current_version or 0) + 1
+    number = spec.current_version + 1 if spec.current_version else spec.start_version
+    await _check_labels_free(db, study, spec.name, [number], but=spec.id)
     version = SpecVersion(
         spec_id=spec.id,
         number=number,
@@ -382,12 +389,12 @@ async def delete_version(
     spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
     spec_access.require(Permission.DELETE, "delete versions of this specification")
     version = await load_version(db, spec.id, number, for_update=True)
-    label = version_label(spec_identifier(study.number, spec.dataset_type), number)
+    label = version_label(spec.name, number)
     if number != spec.current_version:
         raise AppError(409, f"{label} isn't the latest version. Only the latest can be deleted.")
     if version.status not in EDITABLE_STATUSES:
         raise AppError(409, f"{label} is {STATUS_PHRASES[version.status]} and can't be deleted.")
-    previous = await load_version(db, spec.id, number - 1) if number > 1 else None
+    previous = await load_version(db, spec.id, number - 1) if number > spec.start_version else None
     await db.delete(version)
     spec.current_version = previous.number if previous else None
     spec.current_status = previous.status if previous else None
@@ -462,7 +469,7 @@ async def _save(
     spec, study, project, spec_access = await access.get_spec(db, user_id, spec_id)
     spec_access.require(Permission.EDIT, "edit this specification")
     version = await load_version(db, spec.id, number, for_update=True)
-    label = version_label(spec_identifier(study.number, spec.dataset_type), number)
+    label = version_label(spec.name, number)
     if version.status not in EDITABLE_STATUSES:
         raise AppError(409, f"{label} is {STATUS_PHRASES[version.status]} and can't change.")
     if revision is not None and version.revision != revision:
@@ -547,6 +554,8 @@ async def update_columns(
                 name=column.name,
                 type=column.type,
                 options=column.options,
+                values_from=column.values_from,
+                values_column=column.values_column,
                 locked=column.locked,
                 width=column.width,
             )
@@ -571,7 +580,7 @@ async def update_columns(
 
 
 def _convert(value: str, before: ColumnType, after: ColumnType) -> str:
-    """A cell's value when its column changes type (text and status are both plain text)."""
+    """A cell's value when its column changes type (text and list cells are both plain text)."""
     if after == ColumnType.RICH_TEXT:
         return plain_to_rich(value)
     if before == ColumnType.RICH_TEXT:
@@ -720,10 +729,10 @@ async def compare_versions(
     db: AsyncSession, user_id: uuid.UUID, spec_id: uuid.UUID, number: int, base: int
 ) -> VersionComparison:
     """What changed from version `base` to version `number` (either may be the older one)."""
-    spec, study, _project, _access = await access.get_spec(db, user_id, spec_id)
+    spec, _study, _project, _access = await access.get_spec(db, user_id, spec_id)
     if base == number:
         raise AppError(422, "Pick another version to compare with.")
-    identifier = spec_identifier(study.number, spec.dataset_type)
+    identifier = spec.name
     contents: list[SpecContent] = []
     for version_number in (base, number):
         content = read_content((await load_version(db, spec.id, version_number)).content)

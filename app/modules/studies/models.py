@@ -6,7 +6,7 @@ from sqlalchemy import ForeignKey, Index, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
-from app.shared.enums import MemberRole
+from app.shared.enums import MemberRole, ProjectStatus
 from app.shared.models import (
     CreatedAtMixin,
     SoftDeleteMixin,
@@ -36,7 +36,33 @@ class Study(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     title: Mapped[str | None] = mapped_column(String(200))
     phase: Mapped[str | None] = mapped_column(String(50))
     description: Mapped[str | None] = mapped_column(Text)
+    # Ongoing when created; its owner completes it (read-only) and can re-open it
+    status: Mapped[ProjectStatus] = mapped_column(
+        str_enum(ProjectStatus, length=16),
+        default=ProjectStatus.ONGOING,
+        server_default=ProjectStatus.ONGOING.value,
+    )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    @property
+    def locked(self) -> bool:
+        """Completed: nothing in it can change until it's re-opened."""
+        return self.status == ProjectStatus.COMPLETED
+
+
+class StudyStatusChange(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """Each time a study was completed or re-opened, and by whom (kept, not shown yet)."""
+
+    __tablename__ = "study_status_changes"
+
+    study_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("studies.id", ondelete="CASCADE"), index=True
+    )
+    from_status: Mapped[ProjectStatus] = mapped_column(str_enum(ProjectStatus, length=16))
+    to_status: Mapped[ProjectStatus] = mapped_column(str_enum(ProjectStatus, length=16))
+    changed_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL")
     )
 

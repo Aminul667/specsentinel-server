@@ -13,6 +13,12 @@ the specification table's columns after the fixed row-number column "#" (shown, 
 stored). `rows` are the variables: each holds plain-text values keyed by column id, so
 renaming or moving a column keeps them; deleting a column removes its values.
 
+A list column's cells pick from a list (`values_from`): its own values (`options`, one per
+cell, e.g. Draft / Done), the source datasets (step 2) or the values in another text column
+(e.g. Variable); the linked lists allow several values per cell, stored as "DM, EX". A
+value that isn't in the list is kept (the editor marks it). Codelists and people are
+planned as further kinds: each is a `ListSource` value plus how its values are found.
+
 Locking a column freezes it and every column to its left (like freezing in a spreadsheet:
 they stay in view while the rest scroll), so the locked columns are always the first ones;
 they can still be renamed, but not moved or deleted.
@@ -35,12 +41,13 @@ from app.shared.schemas import ApiModel, OptionalLongText, OptionalShortText, Op
 
 # 2: a source dataset has a data model (SDTM, ADaM...) instead of a domain
 # 3: sections per wizard step ("output", "sources") instead of one "basics" object
-CONTENT_SCHEMA_VERSION = 3
+# 4: "status" columns are "list" columns, whose values can come from elsewhere
+CONTENT_SCHEMA_VERSION = 4
 MAX_SOURCES = 50
 MAX_COLUMNS = 50
 MAX_ROWS = 500
 # Rich-text cells are stored as JSON, which needs more room than the text it holds;
-# plain text and status cells have the smaller limit
+# plain text and list cells have the smaller limit
 MAX_CELL_LENGTH = 20000
 MAX_TEXT_CELL_LENGTH = 5000
 # The fixed first column of the specification table (row numbers): not stored in `columns`
@@ -142,12 +149,15 @@ SourceList = Annotated[
 ColumnName = Annotated[str, BeforeValidator(_strip), StringConstraints(min_length=1, max_length=60)]
 
 
+ColumnId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,32}$")]
+
+
 class ColumnType(StrEnum):
     """What a column holds. New columns are text."""
 
     TEXT = "text"
-    # One value from the column's own fixed list (`options`), e.g. Draft / To check / Done
-    STATUS = "status"
+    # Values picked from a list: its own (`options`) or one linked by `values_from`
+    LIST = "list"
     # Formatted text: a Tiptap document as JSON (see rich_text.py)
     RICH_TEXT = "rich_text"
 
@@ -156,32 +166,66 @@ MIN_COLUMN_WIDTH = 80
 MAX_COLUMN_WIDTH = 800
 ColumnWidth = Annotated[int, Field(ge=MIN_COLUMN_WIDTH, le=MAX_COLUMN_WIDTH)]
 
-MAX_STATUS_OPTIONS = 30
-StatusOption = Annotated[
-    str, BeforeValidator(_strip), StringConstraints(min_length=1, max_length=40)
-]
-StatusOptions = Annotated[list[StatusOption], Field(max_length=MAX_STATUS_OPTIONS)]
+MAX_LIST_OPTIONS = 30
+ListOption = Annotated[str, BeforeValidator(_strip), StringConstraints(min_length=1, max_length=40)]
+ListOptions = Annotated[list[ListOption], Field(max_length=MAX_LIST_OPTIONS)]
 
 
-def _check_type(column_type: ColumnType, options: list[str]) -> None:
-    """A status column lists its values (at least one, no repeats); other types have none."""
-    if column_type == ColumnType.STATUS:
-        if not options:
-            raise ValueError("A status column needs at least one value.")
-        _unique(options, "Status value")
-    elif options:
-        raise ValueError("Only status columns have a list of values.")
+class ListSource(StrEnum):
+    """Where a list column's values come from."""
+
+    # Its own fixed values (`options`), e.g. Draft / To check / Done: one per cell
+    OWN = "own"
+    # The version's source datasets (step 2): several per cell
+    SOURCES = "sources"
+    # The values in another text column of the table (`values_column`): several per cell
+    COLUMN = "column"
+
+
+# How several values share one cell: "DM, EX" (source and variable names have no commas)
+LIST_SEPARATOR = ", "
+
+
+class _ListSettings(Protocol):
+    @property
+    def type(self) -> ColumnType: ...
+    @property
+    def options(self) -> list[str]: ...
+    @property
+    def values_from(self) -> ListSource: ...
+    @property
+    def values_column(self) -> str | None: ...
+
+
+def _check_type(column: _ListSettings) -> None:
+    """A list column with its own values lists them (at least one, no repeats); one linked to
+    another column names it; other columns have no list settings."""
+    is_list = column.type == ColumnType.LIST
+    own = column.values_from == ListSource.OWN
+    if is_list and own:
+        if not column.options:
+            raise ValueError("A list column needs at least one value.")
+        _unique(column.options, "List value")
+    elif column.options:
+        raise ValueError("Only list columns with their own values have a list of values.")
+    if not is_list and not own:
+        raise ValueError("Only list columns take their values from elsewhere.")
+    if (column.values_from == ListSource.COLUMN) != (column.values_column is not None):
+        raise ValueError("A list column linked to another column needs that column, and only then.")
 
 
 class SpecColumn(ContentModel):
     """A column of the specification table (step 3), e.g. Label, Units, Derivation."""
 
     # Stable key: variable rows will store their values under it, so renaming is safe
-    id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,32}$")]
+    id: ColumnId
     name: ColumnName
     type: ColumnType = ColumnType.TEXT
-    # The values a status column allows, in order (empty for other types)
-    options: Annotated[StatusOptions, Field(default_factory=list)]
+    # The values a list column with its own values allows, in order (empty otherwise)
+    options: Annotated[ListOptions, Field(default_factory=list)]
+    values_from: ListSource = ListSource.OWN
+    # The column whose values a list column offers (values_from "column")
+    values_column: ColumnId | None = None
     # Locked (frozen): its position is fixed, and every column to its left is locked too
     locked: bool = False
     # Width in pixels set by dragging its edge in the editor; None: automatic.
@@ -190,7 +234,7 @@ class SpecColumn(ContentModel):
 
     @model_validator(mode="after")
     def _type_matches_options(self) -> "SpecColumn":
-        _check_type(self.type, self.options)
+        _check_type(self)
         return self
 
 
@@ -201,6 +245,12 @@ class _Column(Protocol):
     def name(self) -> str: ...
     @property
     def locked(self) -> bool: ...
+    @property
+    def type(self) -> ColumnType: ...
+    @property
+    def values_from(self) -> ListSource: ...
+    @property
+    def values_column(self) -> str | None: ...
 
 
 def _valid_columns[T: _Column](columns: list[T]) -> list[T]:
@@ -216,22 +266,36 @@ def _valid_columns[T: _Column](columns: list[T]) -> list[T]:
     )
     if any(column.locked for column in columns[first_unlocked:]):
         raise ValueError("Every column to the left of a locked column must be locked too.")
+    # A list linked to another column needs that column, holding plain text
+    by_id = {column.id: column for column in columns if column.id}
+    for column in columns:
+        if column.values_from != ListSource.COLUMN:
+            continue
+        linked = by_id.get(column.values_column) if column.values_column else None
+        if linked is None or linked is column:
+            raise ValueError(f"{column.name} takes its values from a column that isn't there.")
+        if linked.type != ColumnType.TEXT:
+            raise ValueError(
+                f"{column.name} takes its values from {linked.name}, which must stay a text column."
+            )
     return columns
 
 
 class ColumnInput(ApiModel):
     """A column as sent by the client: without an id it's new and gets one."""
 
-    id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,32}$")] | None = None
+    id: ColumnId | None = None
     name: ColumnName
     type: ColumnType = ColumnType.TEXT
-    options: Annotated[StatusOptions, Field(default_factory=list)]
+    options: Annotated[ListOptions, Field(default_factory=list)]
+    values_from: ListSource = ListSource.OWN
+    values_column: ColumnId | None = None
     locked: bool = False
     width: ColumnWidth | None = None
 
     @model_validator(mode="after")
     def _type_matches_options(self) -> "ColumnInput":
-        _check_type(self.type, self.options)
+        _check_type(self)
         return self
 
 

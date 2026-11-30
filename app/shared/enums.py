@@ -47,14 +47,12 @@ class MemberRole(StrEnum):
     VIEWER = "viewer"
 
 
-class DatasetType(StrEnum):
-    """Kind of analysis dataset a specification describes. The value is used in the
-    specification identifier (SPEC-<study>-<type>), so keep it short and uppercase."""
+class ProjectStatus(StrEnum):
+    """Where a project or a study stands; a completed one is read-only until it's re-opened."""
 
-    PPK = "PPK"  # population PK
-    PKPD = "PKPD"  # PK/PD
-    ER = "ER"  # exposure-response
-    OTH = "OTH"  # other
+    ONGOING = "ongoing"
+    COMPLETED = "completed"
+    REOPENED = "reopened"
 
 
 class SpecVersionStatus(StrEnum):
@@ -87,6 +85,7 @@ class NotificationKind(StrEnum):
     REVIEW_REQUESTED = "review_requested"
     REVIEW_DECIDED = "review_decided"
     INVITATION = "invitation"
+    ASSIGNED = "assigned"  # to work on an approved version (main or QC programmer)
 
 
 class Delivery(StrEnum):
@@ -95,3 +94,19 @@ class Delivery(StrEnum):
     IMMEDIATELY = "immediately"
     DIGEST = "digest"
     NEVER = "never"
+
+
+class AssignmentRole(StrEnum):
+    """What someone is assigned to do with an approved specification version."""
+
+    MAIN_PROGRAMMER = "main_programmer"
+    QC_PROGRAMMER = "qc_programmer"
+
+
+class RowStatus(StrEnum):
+    """Where a variable stands in someone's own workspace (each status has a fixed colour)."""
+
+    TODO = "todo"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
+    BLOCKED = "blocked"

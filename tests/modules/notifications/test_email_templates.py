@@ -64,6 +64,13 @@ SAMPLES = {
         ],
         "app_link": "http://frontend.test/dashboard",
     },
+    "assigned": {
+        "name": "Ben",
+        "assigner": "Ann",
+        "role": "QC programmer",
+        "label": "SPEC-1001-PPK-v2",
+        "link": "http://frontend.test/specs/s1/versions/2/workspace",
+    },
     "review_decided": {
         "name": "Ann",
         "reviewer": "Ben",

@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.sessions import SessionMiddleware
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api.health import check_dependencies
 from app.api.health import router as health_router
@@ -67,7 +68,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
 
     # Middleware: the LAST added runs FIRST. Request order:
-    # RequestId → CORS → OriginCheck → Session → SlowAPI → route
+    # (ProxyHeaders, serverless only →) RequestId → CORS → OriginCheck → Session → SlowAPI → route
     app.add_middleware(SlowAPIMiddleware)
     app.add_middleware(
         SessionMiddleware,  # short-lived Google sign-in state only
@@ -89,6 +90,10 @@ def create_app() -> FastAPI:
         expose_headers=["X-Request-ID"],
     )
     app.add_middleware(RequestIdMiddleware)
+    if settings.TRUST_PROXY_HEADERS:
+        # Serverless: no `uvicorn --proxy-headers`, so the visitor's IP (for rate limits) is
+        # read here, first of all, from the platform's X-Forwarded-For
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
     app.include_router(health_router)
     app.include_router(api_router)

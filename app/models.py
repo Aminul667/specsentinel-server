@@ -8,11 +8,12 @@ from app.modules.auth.models import AuthIdentity, AuthToken, RefreshToken
 from app.modules.comments.models import SpecComment, SpecCommentMention, SpecCommentThread
 from app.modules.exports.models import SpecExport
 from app.modules.notifications.models import Notification, NotificationSettings
-from app.modules.projects.models import Project, ProjectMember
+from app.modules.programming.models import RowGroup, RowMark, SpecAssignment, WorkspaceStart
+from app.modules.projects.models import Project, ProjectMember, ProjectStatusChange
 from app.modules.reviews.models import SpecReview, SpecReviewInvitee, SpecReviewReviewer
 from app.modules.sharing.models import Invitation
 from app.modules.specs.models import Spec, SpecMember, SpecVersion
-from app.modules.studies.models import Study, StudyMember
+from app.modules.studies.models import Study, StudyMember, StudyStatusChange
 from app.modules.users.models import User
 from app.modules.workspaces.models import Workspace, WorkspaceMember
 
@@ -25,8 +26,12 @@ __all__ = [
     "NotificationSettings",
     "Project",
     "ProjectMember",
+    "ProjectStatusChange",
     "RefreshToken",
+    "RowGroup",
+    "RowMark",
     "Spec",
+    "SpecAssignment",
     "SpecComment",
     "SpecCommentMention",
     "SpecCommentThread",
@@ -38,7 +43,9 @@ __all__ = [
     "SpecVersion",
     "Study",
     "StudyMember",
+    "StudyStatusChange",
     "User",
     "Workspace",
     "WorkspaceMember",
+    "WorkspaceStart",
 ]

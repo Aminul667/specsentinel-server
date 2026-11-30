@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions.app_error import AppError
 from app.modules.auth.permissions import Permission, highest_role, member_permissions
 from app.modules.projects.models import Project, ProjectMember
-from app.modules.specs.models import Spec, SpecMember, spec_identifier
+from app.modules.specs.models import Spec, SpecMember
 from app.modules.studies.models import Study, StudyMember
 from app.modules.workspaces.models import WorkspaceMember
 from app.shared.enums import MemberRole, WorkspaceRole
@@ -33,15 +33,35 @@ from app.shared.enums import MemberRole, WorkspaceRole
 _WORKSPACE_ADMIN_ROLES = (WorkspaceRole.OWNER, WorkspaceRole.ADMIN)
 
 
+def lock_of(project: Project, study: Study | None = None) -> str | None:
+    """What makes it read-only: its completed project, else its completed study (or None)."""
+    if project.locked:
+        return "project"
+    return "study" if study is not None and study.locked else None
+
+
 @dataclass(frozen=True)
 class Access:
-    """The user's effective role on one project/study/specification (None = can only see it)."""
+    """The user's effective role on one project/study/specification (None = can only see it).
+
+    `locked_by`: "project" or "study" when that is completed, so only reading (and sharing)
+    is allowed.
+    """
 
     role: MemberRole | None
+    locked_by: str | None = None
+
+    @property
+    def locked(self) -> bool:
+        return self.locked_by is not None
 
     @property
     def permissions(self) -> list[str]:
-        return member_permissions(self.role)
+        return member_permissions(self.role, locked=self.locked)
+
+    @property
+    def is_owner(self) -> bool:
+        return self.role == MemberRole.OWNER
 
     def can(self, permission: Permission) -> bool:
         return permission in self.permissions
@@ -51,8 +71,11 @@ class Access:
 
         e.g. require(Permission.EDIT, "add studies to this project")
         """
-        if not self.can(permission):
-            raise AppError(403, f"You don't have permission to {action}.")
+        if self.can(permission):
+            return
+        if self.locked and permission in member_permissions(self.role):
+            raise AppError(409, f"This {self.locked_by} is completed: re-open it to make changes.")
+        raise AppError(403, f"You don't have permission to {action}.")
 
 
 # --- Conditions for queries (lists and visibility) -------------------------------------
@@ -224,7 +247,7 @@ async def get_project(
         )
         if visible is None:
             raise AppError(404, "Project not found.")
-    return project, Access(role)
+    return project, Access(role, locked_by=lock_of(project))
 
 
 async def get_study(
@@ -248,7 +271,7 @@ async def get_study(
         )
         if visible is None:
             raise AppError(404, "Study not found.")
-    return study, project, Access(role)
+    return study, project, Access(role, locked_by=lock_of(project, study))
 
 
 async def get_spec(
@@ -275,7 +298,7 @@ async def get_spec(
     role = (await spec_roles(db, user_id, [spec], {study.id: study_role}))[spec.id]
     if role is None:
         raise AppError(404, "Specification not found.")
-    return spec, study, project, Access(role)
+    return spec, study, project, Access(role, locked_by=lock_of(project, study))
 
 
 async def spec_people(db: AsyncSession, spec: Spec, study: Study) -> dict[uuid.UUID, MemberRole]:
@@ -344,7 +367,7 @@ async def inner_access_in_projects(
     ).all()
     specs = (
         await db.execute(
-            select(Study.project_id, SpecMember.role, Study.number, Spec.dataset_type)
+            select(Study.project_id, SpecMember.role, Spec.name)
             .join(Spec, Spec.id == SpecMember.spec_id)
             .join(Study, Study.id == Spec.study_id)
             .where(
@@ -357,10 +380,7 @@ async def inner_access_in_projects(
     ).all()
     return _merge_inner(
         [(project_id, role, f"study {number}") for project_id, role, number in studies]
-        + [
-            (project_id, role, spec_identifier(number, dataset_type))
-            for project_id, role, number, dataset_type in specs
-        ]
+        + [(project_id, role, name) for project_id, role, name in specs]
     )
 
 
@@ -373,13 +393,10 @@ async def inner_access_in_studies(
         return {}
     specs = (
         await db.execute(
-            select(Spec.study_id, SpecMember.role, Study.number, Spec.dataset_type)
+            select(Spec.study_id, SpecMember.role, Spec.name)
             .join(Spec, Spec.id == SpecMember.spec_id)
             .join(Study, Study.id == Spec.study_id)
             .where(SpecMember.user_id == user_id, Spec.study_id.in_(ids), Spec.deleted_at.is_(None))
         )
     ).all()
-    return _merge_inner(
-        (study_id, role, spec_identifier(number, dataset_type))
-        for study_id, role, number, dataset_type in specs
-    )
+    return _merge_inner((study_id, role, name) for study_id, role, name in specs)

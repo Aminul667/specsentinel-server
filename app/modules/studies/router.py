@@ -4,7 +4,7 @@ from fastapi import APIRouter, Response
 
 from app.api.deps import CurrentUserModelDep, DbSession
 from app.modules.studies import service
-from app.modules.studies.schemas import StudyCreate, StudyRead, StudyUpdate
+from app.modules.studies.schemas import StudyCreate, StudyRead, StudyStatusUpdate, StudyUpdate
 from app.shared.schemas import ERROR_RESPONSES
 
 router = APIRouter(tags=["studies"], responses=ERROR_RESPONSES)
@@ -48,3 +48,15 @@ async def delete_study(study_id: uuid.UUID, user: CurrentUserModelDep, db: DbSes
     """Delete a study with its specifications (owners only)."""
     await service.delete_study(db, user.id, study_id)
     return Response(status_code=204)
+
+
+@router.put("/studies/{study_id}/status", response_model=StudyRead)
+async def set_study_status(
+    study_id: uuid.UUID, data: StudyStatusUpdate, user: CurrentUserModelDep, db: DbSession
+) -> StudyRead:
+    """Complete a study (it becomes read-only) or re-open a completed one (owners only).
+
+    Ongoing becomes completed, completed becomes re-opened, re-opened becomes completed; not
+    while its project is completed.
+    """
+    return await service.set_status(db, user.id, study_id, data)

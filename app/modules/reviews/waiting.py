@@ -17,7 +17,7 @@ from app.modules.projects.models import Project
 from app.modules.reviews.models import SpecReview, SpecReviewReviewer
 from app.modules.reviews.queries import people
 from app.modules.reviews.schemas import PersonRead
-from app.modules.specs.models import Spec, SpecVersion, spec_identifier, version_label
+from app.modules.specs.models import Spec, SpecVersion, version_label
 from app.modules.specs.schemas import SpecSummary
 from app.modules.specs.service import to_summary
 from app.modules.studies.models import Study
@@ -71,9 +71,10 @@ async def waiting_for(db: AsyncSession, user_id: uuid.UUID) -> list[WaitingRevie
     for review, version, spec, study, project in rows:
         role = spec_roles[spec.id]
         # Their access may have changed since they were picked
-        if role is None or Permission.REVIEW not in member_permissions(role):
+        locked = access.lock_of(project, study) is not None
+        if role is None or Permission.REVIEW not in member_permissions(role, locked=locked):
             continue
-        identifier = spec_identifier(study.number, spec.dataset_type)
+        identifier = spec.name
         waiting.append(
             WaitingReview(
                 spec=to_summary(spec, study, project, role),

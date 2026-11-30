@@ -2,12 +2,31 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import StringConstraints
+import phonenumbers
+from pydantic import AfterValidator, BeforeValidator, StringConstraints
 
 from app.shared.enums import PlatformRole, UserStatus
-from app.shared.schemas import ApiModel
+from app.shared.schemas import ApiModel, blank_to_none
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+def _international_phone(value: str) -> str:
+    """A valid phone number with its country code, stored as E.164 (+8801712345678)."""
+    try:
+        number = phonenumbers.parse(value, None)
+    except phonenumbers.NumberParseException:
+        number = None
+    if number is None or not phonenumbers.is_valid_number(number):
+        raise ValueError("Enter a valid phone number with its country code, e.g. +880 1712 345678.")
+    return phonenumbers.format_number(number, phonenumbers.PhoneNumberFormat.E164)
+
+
+# Blank clears it
+Phone = Annotated[
+    Annotated[str, StringConstraints(max_length=32), AfterValidator(_international_phone)] | None,
+    BeforeValidator(blank_to_none),
+]
 
 
 class UserRead(ApiModel):
@@ -26,4 +45,7 @@ class UserRead(ApiModel):
 
 
 class UserUpdate(ApiModel):
+    """Change your profile; leave a field out to keep it."""
+
     name: Name | None = None
+    phone: Phone = None  # null or blank removes it

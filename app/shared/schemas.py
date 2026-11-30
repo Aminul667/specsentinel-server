@@ -71,7 +71,8 @@ ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
 # --- Reusable field types -------------------------------------------------------------
 
 
-def _blank_to_none(value: object) -> object:
+def blank_to_none(value: object) -> object:
+    """Trims text; blank text becomes None (for optional fields, where "" clears them)."""
     if isinstance(value, str):
         value = value.strip()
         return value or None
@@ -81,16 +82,16 @@ def _blank_to_none(value: object) -> object:
 # Optional free text: trimmed; "" becomes None (clears the field on update)
 # (the length limit sits on the text type, so None is always allowed)
 OptionalShortText = Annotated[
-    Annotated[str, StringConstraints(max_length=50)] | None, BeforeValidator(_blank_to_none)
+    Annotated[str, StringConstraints(max_length=50)] | None, BeforeValidator(blank_to_none)
 ]
 OptionalName = Annotated[
-    Annotated[str, StringConstraints(max_length=100)] | None, BeforeValidator(_blank_to_none)
+    Annotated[str, StringConstraints(max_length=100)] | None, BeforeValidator(blank_to_none)
 ]
 OptionalTitle = Annotated[
-    Annotated[str, StringConstraints(max_length=200)] | None, BeforeValidator(_blank_to_none)
+    Annotated[str, StringConstraints(max_length=200)] | None, BeforeValidator(blank_to_none)
 ]
 OptionalLongText = Annotated[
-    Annotated[str, StringConstraints(max_length=5000)] | None, BeforeValidator(_blank_to_none)
+    Annotated[str, StringConstraints(max_length=5000)] | None, BeforeValidator(blank_to_none)
 ]
 
 

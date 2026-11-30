@@ -33,7 +33,7 @@ from app.modules.sharing.schemas import (
     MyInvitation,
     ShareInfo,
 )
-from app.modules.specs.models import Spec, SpecMember, spec_identifier
+from app.modules.specs.models import Spec, SpecMember
 from app.modules.studies.models import Study, StudyMember
 from app.modules.users.models import User
 from app.modules.users.service import normalize_email
@@ -66,7 +66,7 @@ async def _place(
         study, project, place_access = await access.get_study(db, user_id, scope_id)
         return _Place(scope, study.id, f"study {study.number} ({project.code})", place_access)
     spec, study, _project, place_access = await access.get_spec(db, user_id, scope_id)
-    return _Place(scope, spec.id, spec_identifier(study.number, spec.dataset_type), place_access)
+    return _Place(scope, spec.id, spec.name, place_access)
 
 
 async def _label(db: AsyncSession, scope: ShareScope, scope_id: uuid.UUID) -> str | None:
@@ -89,7 +89,7 @@ async def _label(db: AsyncSession, scope: ShareScope, scope_id: uuid.UUID) -> st
         return f"study {row[0]} ({row[1]})" if row else None
     row = (
         await db.execute(
-            select(Spec.dataset_type, Study.number)
+            select(Spec.name)
             .join(Study, Study.id == Spec.study_id)
             .join(Project, Project.id == Study.project_id)
             .where(
@@ -100,7 +100,7 @@ async def _label(db: AsyncSession, scope: ShareScope, scope_id: uuid.UUID) -> st
             )
         )
     ).first()
-    return spec_identifier(row[1], row[0]) if row else None
+    return row[0] if row else None
 
 
 async def _member(

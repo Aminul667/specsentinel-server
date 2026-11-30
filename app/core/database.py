@@ -1,5 +1,6 @@
 """Database engine, session factory and the declarative `Base` for all models."""
 
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -24,12 +25,27 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
-_engine_options: dict[str, Any] = {"pool_pre_ping": True}
-if settings.APP_ENV == "test":
-    # No pooled connections shared across test event loops
-    _engine_options = {"poolclass": NullPool}
+def engine_options() -> dict[str, Any]:
+    """How the app (and Alembic) connect: their own pool, checked before use (it may have been
+    dropped while the database slept); behind a transaction pooler, none of that."""
+    if settings.DATABASE_POOLER:
+        # The pooler hands each transaction any of its connections: statements prepared on one
+        # aren't on the next, so asyncpg keeps none and names each one uniquely
+        return {
+            "poolclass": NullPool,
+            "connect_args": {
+                "statement_cache_size": 0,
+                "prepared_statement_cache_size": 0,
+                "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4().hex}__",
+            },
+        }
+    if settings.APP_ENV == "test":
+        # No pooled connections shared across test event loops
+        return {"poolclass": NullPool}
+    return {"pool_pre_ping": True}
 
-engine = create_async_engine(settings.DATABASE_URL, **_engine_options)
+
+engine = create_async_engine(settings.DATABASE_URL, **engine_options())
 
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
 

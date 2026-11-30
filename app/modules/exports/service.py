@@ -16,8 +16,8 @@ from app.modules.exports.schemas import MEDIA_TYPES, ExportFormat
 from app.modules.exports.word import build_docx
 from app.modules.reviews.models import SpecReview
 from app.modules.specs.content import read_content
-from app.modules.specs.models import spec_identifier, version_label
-from app.modules.specs.service import DATASET_TYPE_NAMES, load_version
+from app.modules.specs.models import version_label
+from app.modules.specs.service import load_version
 from app.modules.users.models import User
 from app.shared.enums import ReviewOutcome
 
@@ -42,7 +42,7 @@ async def export_version(
     spec, study, project, spec_access = await access.get_spec(db, user.id, spec_id)
     spec_access.require(Permission.EXPORT, "export this specification")
     version = await load_version(db, spec.id, number)
-    label = version_label(spec_identifier(study.number, spec.dataset_type), number)
+    label = version_label(spec.name, number)
     content = read_content(version.content)
     if content is None:
         raise AppError(409, f"{label} has no content to export yet.")
@@ -63,12 +63,11 @@ async def export_version(
         if version.updated_by_id
         else None
     )
-    kind = spec.custom_name or f"{DATASET_TYPE_NAMES[spec.dataset_type.value]} specification"
     now = datetime.now(UTC)
     document = build_document(
         content=content,
         label=label,
-        title=f"{kind}, study {study.number}",
+        title=f"{spec.name}, study {study.number}",
         status=version.status,
         project=f"{project.code} · {project.title}" if project.title else project.code,
         study=study.number,

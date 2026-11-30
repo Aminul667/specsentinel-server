@@ -6,6 +6,7 @@ A missing or invalid required setting stops the app at startup with a clear erro
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,6 +14,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 AppEnv = Literal["development", "test", "staging", "production"]
 
 _MIN_SECRET_LENGTH = 32
+
+
+def asyncpg_url(url: str) -> str:
+    """A PostgreSQL address as SQLAlchemy's asyncpg driver takes it, so a host's own format can be
+    pasted as it is (Neon: `postgresql://…?sslmode=require&channel_binding=require`): the
+    `+asyncpg` driver, and `ssl=` for `sslmode=` (asyncpg has no channel_binding: it's dropped).
+    Anything else is left as it is."""
+    parts = urlsplit(url)
+    scheme = {"postgres": "postgresql+asyncpg", "postgresql": "postgresql+asyncpg"}.get(
+        parts.scheme, parts.scheme
+    )
+    query = [
+        ("ssl" if key == "sslmode" else key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if key != "channel_binding"
+    ]
+    return urlunsplit(parts._replace(scheme=scheme, query=urlencode(query)))
 
 
 class Settings(BaseSettings):
@@ -25,9 +43,15 @@ class Settings(BaseSettings):
     FRONTEND_URL: str
     COOKIE_DOMAIN: str | None = None
     COOKIE_SECURE: bool = True
+    # Serverless (Vercel): read the visitor's IP from X-Forwarded-For in the app (a normal
+    # server gets it from `uvicorn --proxy-headers`). See docs/deployment.md.
+    TRUST_PROXY_HEADERS: bool = False
 
     # --- Database / Redis ---
     DATABASE_URL: str
+    # DATABASE_URL is a transaction pooler (Neon's "-pooler" host, PgBouncer), as on Vercel:
+    # no pool of our own and no named prepared statements. See docs/deployment.md.
+    DATABASE_POOLER: bool = False
     REDIS_URL: str
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_DEFAULT: str = "100/minute"
@@ -68,12 +92,24 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: SecretStr
     GOOGLE_REDIRECT_URI: str
 
+    # --- File storage: Cloudflare R2 (S3-compatible) for profile images ---
+    # Unset: uploads answer 503.
+    R2_ACCOUNT_ID: str | None = None
+    R2_ACCESS_KEY_ID: str | None = None
+    R2_SECRET_ACCESS_KEY: SecretStr | None = None
+    R2_BUCKET: str | None = None
+    R2_PUBLIC_URL: str | None = None  # where the bucket's files are public, no trailing /
+
     @field_validator(
         "COOKIE_DOMAIN",
         "SMTP_USER",
         "RATE_LIMIT_STORAGE_URI",
         "SUPPORT_EMAIL",
         "COMPANY_ADDRESS",
+        "R2_ACCOUNT_ID",
+        "R2_ACCESS_KEY_ID",
+        "R2_BUCKET",
+        "R2_PUBLIC_URL",
         mode="before",
     )
     @classmethod
@@ -82,17 +118,22 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("SMTP_PASSWORD", mode="before")
+    @field_validator("SMTP_PASSWORD", "R2_SECRET_ACCESS_KEY", mode="before")
     @classmethod
     def _empty_secret_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value:
             return None
         return value
 
-    @field_validator("API_URL", "FRONTEND_URL")
+    @field_validator("API_URL", "FRONTEND_URL", "R2_PUBLIC_URL")
     @classmethod
-    def _strip_trailing_slash(cls, value: str) -> str:
-        return value.rstrip("/")
+    def _strip_trailing_slash(cls, value: str | None) -> str | None:
+        return value.rstrip("/") if value else value
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _asyncpg_url(cls, value: str) -> str:
+        return asyncpg_url(value)
 
     @model_validator(mode="after")
     def _check_production_secrets(self) -> "Settings":
@@ -113,6 +154,13 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.APP_ENV == "production"
+
+    @property
+    def r2_endpoint(self) -> str | None:
+        """Where to send uploads: the account's R2 endpoint."""
+        return (
+            f"https://{self.R2_ACCOUNT_ID}.r2.cloudflarestorage.com" if self.R2_ACCOUNT_ID else None
+        )
 
     @property
     def rate_limit_storage_uri(self) -> str:
