@@ -2,18 +2,25 @@
 
 ## Now: Vercel free plan (trials)
 
-Both the frontend and this API run on Vercel's free (Hobby) plan, for a few trials. The
-database is Neon (free), files are in Cloudflare R2, rate limits in Upstash Redis (free).
+Both the frontend and this API run on Vercel's free (Hobby) plan, for a few trials, on
+subdomains of heddlebits.com. The database is Neon (free), files are in Cloudflare R2, rate
+limits in Upstash Redis (free).
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| Frontend (specsentinel-client) | Vercel project | Forwards `/v1/*` to the API project, so both share its domain (cookies work, no CORS) |
-| API (this repo) | Vercel project | One Python function: `app.main:app` (`[tool.vercel]` in pyproject.toml, `vercel.json`) |
+| Frontend (specsentinel-client) | Vercel project, `https://specsentinel.heddlebits.com` | Calls the API at its own subdomain (CORS allows only this origin) |
+| API (this repo) | Vercel project, `https://api.specsentinel.heddlebits.com` | One Python function: `app.main:app` (`[tool.vercel]` in pyproject.toml, `vercel.json`) |
 | Database | Neon, AWS US East 1 | The app uses the **pooled** host; migrations the **direct** one |
 | Redis | Upstash | `REDIS_URL=rediss://…` |
 | Files (profile images) | Cloudflare R2 | `R2_*` settings; no CORS policy needed |
 
 Hobby is for personal, non-commercial use only.
+
+**Domains.** Each Vercel project: Settings > Domains > add its subdomain; add the CNAME record
+Vercel shows to heddlebits.com's DNS (HTTPS follows by itself). The API is nested under the
+app's subdomain so the sign-in cookies can be shared with `COOKIE_DOMAIN=.specsentinel.heddlebits.com`
+(both hosts, nothing else of heddlebits.com). Both hosts are the same site, so `SameSite=Lax`
+cookies go with the frontend's API calls; the refresh cookie stays on the API host.
 
 ### API environment variables (Vercel project settings)
 
@@ -22,8 +29,9 @@ Everything in `.env.example`, with these production values:
 | Variable | Value |
 | --- | --- |
 | `APP_ENV` | `production` (refuses to start with weak or missing secrets) |
-| `API_URL`, `FRONTEND_URL` | the **frontend's** address, e.g. `https://specsentinel.vercel.app` (the API is reached through it) |
-| `COOKIE_DOMAIN` | empty |
+| `API_URL` | `https://api.specsentinel.heddlebits.com` |
+| `FRONTEND_URL` | `https://specsentinel.heddlebits.com` |
+| `COOKIE_DOMAIN` | `.specsentinel.heddlebits.com` |
 | `COOKIE_SECURE` | `true` |
 | `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET` | new random values, 32+ characters |
 | `DATABASE_URL` | Neon, pooling on: `postgresql+asyncpg://USER:PASSWORD@ep-…-pooler.…neon.tech/neondb?ssl=require` |
@@ -31,9 +39,9 @@ Everything in `.env.example`, with these production values:
 | `TRUST_PROXY_HEADERS` | `true` |
 | `REDIS_URL` | Upstash |
 | `REQUIRE_EMAIL_VERIFICATION` | `true` (or leave unset: true is the default) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_START_TLS` / `SMTP_USE_TLS` | a **real** mail provider's SMTP (locally it's Mailpit), e.g. Brevo (`smtp-relay.brevo.com`, port 587, `SMTP_START_TLS=true`) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_START_TLS` / `SMTP_USE_TLS` | a **real** mail provider's SMTP (locally it's Mailpit), e.g. Brevo (`smtp-relay.brevo.com`, port 587, `SMTP_START_TLS=true`) with heddlebits.com verified as the sending domain, or Gmail with an app password for a quick trial |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | as in your `.env` |
-| `GOOGLE_REDIRECT_URI` | `<API_URL>/v1/auth/google/callback`, i.e. through the frontend's address |
+| `GOOGLE_REDIRECT_URI` | `https://api.specsentinel.heddlebits.com/v1/auth/google/callback` |
 | `R2_*` | as in your `.env` |
 | `SUPPORT_EMAIL`, `COMPANY_ADDRESS` | optional (shown in email footers) |
 | Not needed on Vercel | `POSTGRES_PASSWORD` (local Docker only), `FORWARDED_ALLOW_IPS` (uvicorn only), `SEED_ADMIN_*` (`poe seed` from your machine) |
@@ -44,8 +52,8 @@ Google Cloud Console: add the same `GOOGLE_REDIRECT_URI` to the OAuth client's a
 
 | Variable | Value |
 | --- | --- |
-| `NEXT_PUBLIC_API_URL` | the frontend's **own** address, e.g. `https://specsentinel.vercel.app` (no `/v1`) |
-| `API_PROXY_TARGET` | the API project's address, e.g. `https://specsentinel-api.vercel.app`: the frontend forwards `/v1/*` and `/health` there (`apiRewrites` in the client's `src/lib/api/rewrites.ts`) |
+| `NEXT_PUBLIC_API_URL` | `https://api.specsentinel.heddlebits.com` (no `/v1`) |
+| `API_PROXY_TARGET` | empty: with the API on its own subdomain nothing is forwarded (it's for a setup without a domain: the frontend then forwards `/v1/*` and `/health` to the API's `*.vercel.app` address, `apiRewrites` in the client's `src/lib/api/rewrites.ts`) |
 
 ### Migrations
 
@@ -71,7 +79,7 @@ moving to a normal host is mostly a matter of settings. Commits for these start 
 | Visitor's IP from `X-Forwarded-For` inside the app (`ProxyHeadersMiddleware` in `app/main.py`) | Rate limits count per IP; without uvicorn's `--proxy-headers` every visitor would share one IP | `TRUST_PROXY_HEADERS=true` | Unset it; run with `uv run poe start` (`--proxy-headers`, `FORWARDED_ALLOW_IPS`) |
 | `vercel.json`, `[tool.vercel]` in pyproject.toml | Vercel's entry point and the files left out of the function | Used | Ignored elsewhere; delete when leaving Vercel |
 | Mention **digest emails** aren't sent | They're sent by a loop that starts with the server (`run_digests_forever`); serverless has no always-running process | Off (in-app notifications and "immediately" emails still work) | Work again by themselves |
-| The frontend forwards `/v1/*` to the API (client repo) | Two `*.vercel.app` addresses are different sites: the sign-in cookies need one | `API_PROXY_TARGET` on the frontend project | Keep it, or use your own domain: `app.` + `api.`, `COOKIE_DOMAIN=.yourdomain.com`, `FRONTEND_URL=https://app.…` (CORS is built in) |
+| The frontend can forward `/v1/*` to the API (client repo, `API_PROXY_TARGET`) | Only for a setup without a domain: two `*.vercel.app` addresses are different sites, so the sign-in cookies would need one | Not used (own subdomains) | Not needed |
 
 Open points:
 
@@ -86,8 +94,9 @@ Open points:
 1. Run the API as a normal server: the Docker image, or `uv run poe start`.
 2. `DATABASE_URL` → Neon's **direct** host; unset `DATABASE_POOLER`.
 3. Unset `TRUST_PROXY_HEADERS`; set `FORWARDED_ALLOW_IPS` to the host's proxy.
-4. Domain: frontend at `app.yourdomain.com`, API at `api.yourdomain.com`; `COOKIE_DOMAIN`,
-   `API_URL`, `FRONTEND_URL` to match (or keep the frontend's forwarding).
-5. Google Cloud Console: the new callback URL.
+4. Point `api.specsentinel.heddlebits.com` at the new host (the domains and cookie settings
+   stay the same).
+5. If the API's address changes: `API_URL`, `GOOGLE_REDIRECT_URI` and the Google Cloud Console
+   callback URL.
 6. Check that a mention digest arrives (the loop runs again).
 7. Delete `vercel.json` and `[tool.vercel]`; update this document.
