@@ -6,6 +6,7 @@ A missing or invalid required setting stops the app at startup with a clear erro
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,6 +14,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 AppEnv = Literal["development", "test", "staging", "production"]
 
 _MIN_SECRET_LENGTH = 32
+
+
+def asyncpg_url(url: str) -> str:
+    """A PostgreSQL address as SQLAlchemy's asyncpg driver takes it, so a host's own format can be
+    pasted as it is (Neon: `postgresql://…?sslmode=require&channel_binding=require`): the
+    `+asyncpg` driver, and `ssl=` for `sslmode=` (asyncpg has no channel_binding: it's dropped).
+    Anything else is left as it is."""
+    parts = urlsplit(url)
+    scheme = {"postgres": "postgresql+asyncpg", "postgresql": "postgresql+asyncpg"}.get(
+        parts.scheme, parts.scheme
+    )
+    query = [
+        ("ssl" if key == "sslmode" else key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if key != "channel_binding"
+    ]
+    return urlunsplit(parts._replace(scheme=scheme, query=urlencode(query)))
 
 
 class Settings(BaseSettings):
@@ -111,6 +129,11 @@ class Settings(BaseSettings):
     @classmethod
     def _strip_trailing_slash(cls, value: str | None) -> str | None:
         return value.rstrip("/") if value else value
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _asyncpg_url(cls, value: str) -> str:
+        return asyncpg_url(value)
 
     @model_validator(mode="after")
     def _check_production_secrets(self) -> "Settings":

@@ -6,7 +6,7 @@ import pytest
 from fastapi import Request
 from sqlalchemy.pool import NullPool
 
-from app.core.config import settings
+from app.core.config import asyncpg_url, settings
 from app.core.database import engine_options
 from app.main import create_app
 
@@ -49,3 +49,12 @@ async def test_the_visitors_ip_comes_from_the_platform_only_when_trusted(
     assert await _client_ip(True, monkeypatch) == "203.0.113.7"
     # Otherwise a header anyone can send is ignored
     assert await _client_ip(False, monkeypatch) == "10.0.0.1"
+
+
+def test_a_hosts_database_address_works_as_pasted() -> None:
+    neon = "postgresql://u:p@ep-x-pooler.neon.tech/neondb?sslmode=require&channel_binding=require"
+    assert asyncpg_url(neon) == "postgresql+asyncpg://u:p@ep-x-pooler.neon.tech/neondb?ssl=require"
+    assert asyncpg_url("postgres://u:p@h/db").startswith("postgresql+asyncpg://")
+    # Already right (the local one): unchanged
+    local = "postgresql+asyncpg://specsentinel:pw@localhost:5432/specsentinel"
+    assert asyncpg_url(local) == local

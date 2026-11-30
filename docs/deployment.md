@@ -34,7 +34,7 @@ Everything in `.env.example`, with these production values:
 | `COOKIE_DOMAIN` | `.specsentinel.heddlebits.com` |
 | `COOKIE_SECURE` | `true` |
 | `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET` | new random values, 32+ characters |
-| `DATABASE_URL` | Neon, pooling on: `postgresql+asyncpg://USER:PASSWORD@ep-…-pooler.…neon.tech/neondb?ssl=require` |
+| `DATABASE_URL` | Neon, pooling on, pasted as Neon shows it (`postgresql://…-pooler…?sslmode=require&channel_binding=require`): the server turns it into the asyncpg form itself (`asyncpg_url` in `app/core/config.py`) |
 | `DATABASE_POOLER` | `true` |
 | `TRUST_PROXY_HEADERS` | `true` |
 | `REDIS_URL` | Upstash |
