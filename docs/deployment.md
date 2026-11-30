@@ -39,7 +39,7 @@ Everything in `.env.example`, with these production values:
 | `TRUST_PROXY_HEADERS` | `true` |
 | `REDIS_URL` | Upstash |
 | `REQUIRE_EMAIL_VERIFICATION` | `true` (or leave unset: true is the default) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_START_TLS` / `SMTP_USE_TLS` | a **real** mail provider's SMTP (locally it's Mailpit), e.g. Brevo (`smtp-relay.brevo.com`, port 587, `SMTP_START_TLS=true`) with heddlebits.com verified as the sending domain, or Gmail with an app password for a quick trial |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_START_TLS` / `SMTP_USE_TLS` | a **real** mail provider's SMTP (locally it's Mailpit), now Gmail: `smtp.gmail.com`, port 587, `SMTP_START_TLS=true`, `SMTP_USE_TLS=false`, `SMTP_USER` and the sender in `SMTP_FROM` = the Gmail address, `SMTP_PASSWORD` = a Google **app password** (needs 2-Step Verification; about 500 emails a day). For real users: a mail provider with heddlebits.com verified as the sending domain |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | as in your `.env` |
 | `GOOGLE_REDIRECT_URI` | `https://api.specsentinel.heddlebits.com/v1/auth/google/callback` |
 | `R2_*` | as in your `.env` |
