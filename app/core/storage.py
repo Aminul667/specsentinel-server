@@ -7,21 +7,24 @@ set, so the rest of the app runs without storage. Files are public at R2_PUBLIC_
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import boto3
 from fastapi import Depends
-from mypy_boto3_s3 import S3Client
 
 from app.core.config import settings
 from app.core.exceptions.app_error import AppError
+
+if TYPE_CHECKING:
+    # Type stubs only (a dev dependency): never imported when the app runs
+    from mypy_boto3_s3 import S3Client
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
 class FileStorage:
-    client: S3Client
+    client: "S3Client"
     bucket: str
     public_url: str
 
