@@ -4,6 +4,7 @@ Add a new setting here (with a type and, if optional, a default) and to `.env.ex
 A missing or invalid required setting stops the app at startup with a clear error.
 """
 
+import re
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -14,6 +15,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 AppEnv = Literal["development", "test", "staging", "production"]
 
 _MIN_SECRET_LENGTH = 32
+
+_MAILBOX = r"[^@\s<>\"',]+@[^@\s<>\"',]+\.[^@\s<>\"',]+"
+_SENDER = re.compile(rf"(?:[^<>]*<{_MAILBOX}>|{_MAILBOX})")
+
+
+def sender_address(value: str) -> str:
+    """SMTP_FROM, checked: `address` or `Name <address>`. Quotes around the whole value are
+    dropped (a .env file strips them, but hosts' settings pages such as Vercel's keep them,
+    and the mail library then refuses the address)."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1].strip()
+    if not _SENDER.fullmatch(value):
+        raise ValueError(
+            f"SMTP_FROM must be an address or Name <address> (the address in < >), not {value!r}"
+        )
+    return value
 
 
 def asyncpg_url(url: str) -> str:
@@ -129,6 +147,11 @@ class Settings(BaseSettings):
     @classmethod
     def _strip_trailing_slash(cls, value: str | None) -> str | None:
         return value.rstrip("/") if value else value
+
+    @field_validator("SMTP_FROM")
+    @classmethod
+    def _sender_address(cls, value: str) -> str:
+        return sender_address(value)
 
     @field_validator("DATABASE_URL")
     @classmethod
